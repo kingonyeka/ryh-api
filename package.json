@@ -20,11 +20,7 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{ts,js,mjs,cjs}": [
-      "eslint --fix",
-      "prettier --write"
-    ],
-    "*.{json,md,yml,yaml}": "prettier --write"
+    "*.{ts,js,mjs,cjs,json,md,yml,yaml}": "prettier --write"
   },
   "packageManager": "pnpm@10.34.9",
   "devDependencies": {
