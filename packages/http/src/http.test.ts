@@ -8,6 +8,7 @@ import {
   healthRouter,
   notFoundHandler,
   parse,
+  AppError,
 } from './index';
 
 const logger = createLogger({ service: 'test', level: 'silent' });
@@ -21,6 +22,11 @@ function buildApp() {
   });
   app.get('/conflict', () => {
     throw conflict('Email already registered', 'email_taken');
+  });
+  app.get('/locked', () => {
+    throw new AppError(423, 'account_locked', 'Try again later', undefined, {
+      retryAfterSeconds: 899.2,
+    });
   });
   app.get('/boom', async () => {
     await Promise.resolve();
@@ -58,6 +64,13 @@ describe('@ryh/http', () => {
     const res = await request(app).get('/conflict');
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'email_taken', title: 'Email already registered' });
+  });
+
+  it('adds extension fields and a Retry-After header', async () => {
+    const res = await request(app).get('/locked');
+    expect(res.status).toBe(423);
+    expect(res.body).toMatchObject({ code: 'account_locked', retryAfterSeconds: 899.2 });
+    expect(res.headers['retry-after']).toBe('900');
   });
 
   it('hides internals on unexpected errors, including async ones', async () => {
