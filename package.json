@@ -17,6 +17,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:root": "eslint .",
+    "infra:up": "docker compose -f infra/docker-compose.yml --env-file .env up -d --wait",
+    "infra:down": "docker compose -f infra/docker-compose.yml down --remove-orphans",
+    "infra:reset": "docker compose -f infra/docker-compose.yml down -v --remove-orphans",
+    "infra:ps": "docker compose -f infra/docker-compose.yml ps",
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
     "prepare": "husky"
   },
   "lint-staged": {
