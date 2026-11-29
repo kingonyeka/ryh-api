@@ -24,9 +24,6 @@
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
     "prepare": "husky"
   },
-  "lint-staged": {
-    "*.{ts,js,mjs,cjs,json,md,yml,yaml}": "prettier --write"
-  },
   "packageManager": "pnpm@10.34.9",
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
@@ -40,7 +37,6 @@
     "globals": "^17.14.0",
     "husky": "^9.1.7",
     "jest": "^30.5.2",
-    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
