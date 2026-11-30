@@ -145,7 +145,7 @@ sequenceDiagram
   participant B as Browser
   participant K as Kong
   participant C as care
-  B->>K: GET /v1/consultations<br/>Authorization: Bearer <access token>
+  B->>K: GET /v1/consultations<br/>Authorization: Bearer access-token
   K->>K: add X-Request-Id, apply rate limit
   K->>C: forward
   C->>C: verify token signature with identity's public key (cached)
@@ -176,7 +176,7 @@ sequenceDiagram
   participant R as Relay
   participant MQ as RabbitMQ
   participant C as comms
-  S->>DB: BEGIN; write the change; write the event to outbox_messages; COMMIT
+  S->>DB: BEGIN, write the change, write the event to outbox_messages, COMMIT
   R->>DB: read unsent outbox rows
   R->>MQ: publish identity.user.registered.v1
   R->>DB: mark as sent
