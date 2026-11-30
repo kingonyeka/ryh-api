@@ -1,0 +1,129 @@
+# Render Blueprint: the whole dev/staging deployment as code.
+# Render reads this file from `main`, creates everything below and redeploys on every merge
+# (only after the CI checks in .github/workflows/ci.yml pass).
+#
+# Dev setup on Render's free plan:
+#   - Free web services can't receive private network traffic, so Kong calls identity's public URL.
+#   - Free services have no pre-deploy step, so identity runs its migrations when it starts.
+#   - The free database expires after 30 days and has no backups: dev data only.
+
+envVarGroups:
+  - name: ryh-shared
+    envVars:
+      # Browser origins allowed to call the API (comma-separated). Add the frontend's URL here.
+      - key: CORS_ORIGINS
+        value: http://localhost:3000
+
+databases:
+  - name: ryh-postgres
+    databaseName: identity
+    user: identity_svc
+    postgresMajorVersion: '17'
+    plan: free
+    region: frankfurt
+    # Only Render services can connect; nothing from the internet.
+    ipAllowList: []
+
+services:
+  # ── identity: sign-up, log-in, sessions, tokens ────────────────────────────────────────────
+  - type: web
+    name: ryh-identity
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/identity/Dockerfile
+    dockerContext: .
+    # Free plan has no pre-deploy step: migrate, then start. Safe because free runs one instance.
+    dockerCommand: sh -c "node apps/identity/dist/migrate.js && node apps/identity/dist/main.js"
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/identity/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+      ignoredPaths:
+        - '**/*.md'
+        - '**/*.test.ts'
+    envVars:
+      # Dev stage: there is no email/SMS service yet, so sign-up codes and links are printed in
+      # Render's logs. BOTH lines must change before real users: NODE_ENV=production and
+      # DEV_LOG_AUTH_SECRETS=false (identity refuses to start with both true and production).
+      - key: NODE_ENV
+        value: development
+      - key: DEV_LOG_AUTH_SECRETS
+        value: 'true'
+      - key: LOG_LEVEL
+        value: info
+      - key: IDENTITY_DATABASE_URL
+        fromDatabase:
+          name: ryh-postgres
+          property: connectionString
+      - key: IDENTITY_DATABASE_SSL
+        value: 'false'
+      - key: JWT_ISSUER
+        value: https://ryh-identity.onrender.com
+      - key: JWT_AUDIENCE
+        value: ryh-api
+      # From `pnpm --filter @ryh/identity keys:generate`; asked for once, when the Blueprint is created.
+      - key: JWT_SIGNING_KEY_ID
+        sync: false
+      - key: JWT_SIGNING_KEY_BASE64
+        sync: false
+      # Random 256-bit secret, made by Render once and kept.
+      - key: TOKEN_HASH_SECRET
+        generateValue: true
+      # Where email links point. Change to the frontend's URL once it is deployed.
+      - key: APP_URL
+        value: http://localhost:3000
+      - fromGroup: ryh-shared
+      - key: CORS_VIA_GATEWAY
+        value: 'true'
+      # The frontend and API are on different sites for now, so the cookie must be SameSite=none.
+      - key: REFRESH_COOKIE_SECURE
+        value: 'true'
+      - key: REFRESH_COOKIE_SAMESITE
+        value: none
+      # Google OAuth Client ID(s); asked for once. Apple stays off until APPLE_CLIENT_IDS is added.
+      - key: GOOGLE_CLIENT_IDS
+        sync: false
+
+  # ── Kong: the API gateway, the URL the frontend calls ──────────────────────────────────────
+  - type: web
+    name: ryh-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/gateway/Dockerfile
+    dockerContext: ./apps/gateway
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/gateway/**
+    envVars:
+      # Kong listens on 8000; this tells Render where to send traffic.
+      - key: PORT
+        value: '8000'
+      # identity's public URL (free services can't use the private network).
+      - key: IDENTITY_URL
+        value: https://ryh-identity.onrender.com
+      - fromGroup: ryh-shared
+      # Fit Kong into the free instance's 512 MB.
+      - key: KONG_NGINX_WORKER_PROCESSES
+        value: '1'
+      - key: KONG_MEM_CACHE_SIZE
+        value: 64m
+      # See each user's real IP behind Render's proxy, so rate limits are per user.
+      - key: KONG_TRUSTED_IPS
+        value: 0.0.0.0/0,::/0
+      - key: KONG_REAL_IP_HEADER
+        value: X-Forwarded-For
+      - key: KONG_REAL_IP_RECURSIVE
+        value: 'on'
