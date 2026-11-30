@@ -14,6 +14,11 @@ export class AppError extends Error {
     public readonly code: string,
     message: string,
     public readonly errors?: FieldError[],
+    /**
+     * Extra fields for the frontend, added to the response body (RFC 9457 extension members),
+     * e.g. { attemptsRemaining: 2 } or { retryAfterSeconds: 30 }.
+     */
+    public readonly extensions?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'AppError';
@@ -34,5 +39,8 @@ export const notFound = (message = 'Resource not found', code = 'not_found') =>
 
 export const conflict = (message: string, code = 'conflict') => new AppError(409, code, message);
 
-export const tooManyRequests = (message = 'Too many requests, try again later') =>
-  new AppError(429, 'rate_limited', message);
+export const tooManyRequests = (
+  message = 'Too many requests, try again later',
+  code = 'rate_limited',
+  extensions?: Record<string, unknown>,
+) => new AppError(429, code, message, undefined, extensions);

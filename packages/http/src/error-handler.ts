@@ -48,6 +48,9 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       logger.error({ requestId: req.id, err }, 'Unhandled error');
     }
 
+    const retryAfter = known?.extensions?.retryAfterSeconds;
+    if (typeof retryAfter === 'number') res.setHeader('Retry-After', String(Math.ceil(retryAfter)));
+
     res
       .status(status)
       .type('application/problem+json')
@@ -58,6 +61,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
         detail: known ? known.message : 'Something went wrong. Please try again.',
         code: known?.code ?? 'internal_error',
         requestId: req.id,
+        ...(known?.extensions ?? {}),
         ...(known?.errors ? { errors: known.errors } : {}),
       });
   };

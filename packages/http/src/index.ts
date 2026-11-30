@@ -1,4 +1,5 @@
 export * from './app';
+export * from './cors';
 export * from './error-handler';
 export * from './errors';
 export * from './health';
