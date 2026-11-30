@@ -12,6 +12,8 @@ import type { CookieSettings } from './modules/sessions/cookies';
 import { sessionRouter } from './modules/sessions/session.routes';
 import { SessionService } from './modules/sessions/session.service';
 import { createTokenHasher } from './shared/crypto';
+import { loginRouter } from './modules/login/login.routes';
+import { LoginService } from './modules/login/login.service';
 
 export interface AppSettings {
   tokenHashSecret: string;
@@ -48,12 +50,15 @@ export function createApp({
     exposeSecretsInLogs: settings.exposeSecretsInLogs,
   });
 
+  const login = new LoginService(db, sessions);
+
   const app = createBaseApp({ logger });
   app.use(cors({ allowedOrigins: settings.corsOrigins }));
 
   app.use(healthRouter({ database: () => database.ping() }));
   app.use(keysRouter(signer));
   app.use(registrationRouter(registration, settings.cookies));
+  app.use(loginRouter(login, settings.cookies));
   app.use(sessionRouter(sessions, settings.cookies, settings.corsOrigins));
   app.use(accountRouter(db, verifier));
 

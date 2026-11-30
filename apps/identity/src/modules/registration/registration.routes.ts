@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { parse } from '@ryh/http';
-import { toPublicUser } from '../account/public-user';
-import { setRefreshCookie, type CookieSettings } from '../sessions/cookies';
+import type { CookieSettings } from '../sessions/cookies';
+import { sendSession } from '../sessions/session-response';
 import {
   completeRegistrationSchema,
   resendRegistrationCodeSchema,
@@ -42,13 +42,7 @@ export function registrationRouter(
       userAgent: req.header('user-agent'),
       ipAddress: req.ip,
     });
-
-    setRefreshCookie(res, session, cookies);
-    res.status(201).json({
-      accessToken: session.accessToken,
-      accessTokenExpiresAt: session.accessTokenExpiresAt,
-      user: toPublicUser(user),
-    });
+    sendSession(res, 201, session, user, cookies);
   });
 
   return router;

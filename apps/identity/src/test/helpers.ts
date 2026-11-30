@@ -3,8 +3,9 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { createDatabase, runMigrations } from '@ryh/db';
 import { createTestAuth, silentLogger } from '@ryh/testing';
 import { createApp, type AppSettings } from '../app';
-import { outboxMessages, schema } from '../db/schema';
 import type { Logger } from '@ryh/logger';
+import { outboxMessages, passwordCredentials, schema, users } from '../db/schema';
+import { hashPassword } from '../shared/password';
 
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgres://identity_svc:identity_dev@localhost:5432/identity';
@@ -86,4 +87,24 @@ export function parseSetCookie(header: string | string[] | undefined) {
     }),
   );
   return { name, value, attrs, cookie: `${name}=${value}` };
+}
+
+/** Inserts a ready-made member straight into the database (faster than the sign-up flow). */
+export async function createMember(
+  db: ReturnType<typeof createTestContext>['db'],
+  options: { password?: string | null; status?: 'active' | 'disabled' } = {},
+) {
+  const { password = 'Reclaim2026', status = 'active' } = options;
+  const contact = uniqueContact();
+  const now = new Date();
+  const [user] = await db
+    .insert(users)
+    .values({ ...contact, status, emailVerifiedAt: now, phoneVerifiedAt: now })
+    .returning();
+  if (password !== null) {
+    await db
+      .insert(passwordCredentials)
+      .values({ userId: user!.id, passwordHash: await hashPassword(password) });
+  }
+  return { user: user!, password };
 }
