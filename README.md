@@ -37,7 +37,7 @@ The client web app and the admin web app are separate frontends that only ever t
 | **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple  |
 | identity — account                 | 🟡 `GET /v1/account/me` only; profile settings next               |
 | identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                     |
-| Kong API gateway                   | ⏳ Next                                                           |
+| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits    |
 | comms (Twilio)                     | ⏳ Planned — until then, codes and links are printed in the logs  |
 | care, commerce, learning, platform | ⏳ Planned                                                        |
 | Render staging                     | ⏳ Planned (identity already has a Dockerfile)                    |
@@ -320,6 +320,7 @@ their roles. Each service protects its `/v1/admin/*` routes with `requirePermiss
 ```
 ryh-api/
 ├── apps/
+│   ├── gateway/             Kong: kong.template.yml (routes, plugins), Dockerfile
 │   └── identity/            the identity service (more services land here)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
@@ -365,7 +366,7 @@ pnpm --filter @ryh/identity keys:generate
 # 3. TOKEN_HASH_SECRET: paste the output into .env
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
-# 4. Start Postgres, Redis, RabbitMQ and Mailpit
+# 4. Start Postgres, Redis, RabbitMQ, Mailpit and the Kong gateway
 pnpm infra:up
 
 # 5. Create identity's tables
@@ -378,17 +379,25 @@ pnpm --filter @ryh/identity dev
 Then check it: <http://localhost:3001/health/ready> should answer
 `{"status":"ok","checks":{"database":"ok"}}`.
 
+The frontend calls the **gateway**, <http://localhost:8000>, never a service port. To check the
+whole path (CORS, request IDs, sign-up → log-in → refresh → log-out through Kong):
+
+```powershell
+pnpm --filter @ryh/identity smoke:gateway
+```
+
 > Until the comms service exists, sign-up codes and email links are printed in the identity
 > terminal (`DEV_LOG_AUTH_SECRETS=true`, local only; the service refuses to start with it in
 > production).
 
 ### Local tools
 
-| Tool             | URL                      | Login                         |
-| ---------------- | ------------------------ | ----------------------------- |
-| RabbitMQ UI      | <http://localhost:15672> | `ryh` / `ryh_dev`             |
-| Mailpit (emails) | <http://localhost:8025>  | —                             |
-| Postgres         | `localhost:5432`         | see `infra/postgres/init.sql` |
+| Tool             | URL                      | Login                                             |
+| ---------------- | ------------------------ | ------------------------------------------------- |
+| RabbitMQ UI      | <http://localhost:15672> | `ryh` / `ryh_dev`                                 |
+| Mailpit (emails) | <http://localhost:8025>  | —                                                 |
+| Kong gateway     | <http://localhost:8000>  | — (Admin API, read-only: <http://localhost:8001>) |
+| Postgres         | `localhost:5432`         | see `infra/postgres/init.sql`                     |
 
 ---
 
@@ -404,6 +413,10 @@ Then check it: <http://localhost:3001/health/ready> should answer
 | `pnpm --filter @ryh/identity db:migrate`     | Apply migrations locally                         |
 | `pnpm build` / `lint` / `typecheck` / `test` | Run across every package (Turborepo, cached)     |
 | `pnpm format` / `format:check`               | Prettier                                         |
+| `pnpm gateway:check`                         | Kong validates `apps/gateway/kong.template.yml`  |
+| `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins |
+| `pnpm gateway:logs`                          | Follow Kong's logs                               |
+| `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong               |
 
 Build the identity image (from the repo root):
 
@@ -440,9 +453,12 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
 - **Access tokens:** ES256, 15 minutes. The private key exists only in identity.
 - **Refresh tokens:** httpOnly, `Secure`, `SameSite` cookie scoped to `/v1/auth`. Rotated on
   every use, with reuse detection.
+- **CORS:** handled once, at Kong, for every service (`CORS_VIA_GATEWAY=true`), so even Kong's
+  own `429`/`413` answers reach the browser.
 - **CSRF:** cookie endpoints refuse browser requests from origins that aren't in `CORS_ORIGINS`.
 - **Brute force:** 5 wrong codes per sign-up; 5 wrong passwords → 15-minute pause; resend
-  timers. Kong rate limits will be added on top.
+  timers. On top of that, Kong allows 20 requests a minute per IP to the sign-in, sign-up, link
+  and reset endpoints, and 300 a minute elsewhere.
 - **Privacy:** "forgot password" never reveals whether an account exists; logs redact
   passwords, tokens and cookies.
 - **Secrets:** only in `.env` (git-ignored) or Render's environment. `.env.example` keeps secret

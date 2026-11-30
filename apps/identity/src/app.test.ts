@@ -44,6 +44,20 @@ describe('identity app', () => {
     expect(res.headers['access-control-allow-credentials']).toBe('true');
   });
 
+  it('leaves CORS to Kong when CORS_VIA_GATEWAY is on, but still checks cookie origins', async () => {
+    const behindKong = createTestContext({ settings: { corsViaGateway: true } });
+    const res = await request(behindKong.app)
+      .get('/.well-known/jwks.json')
+      .set('origin', 'http://localhost:3000');
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+
+    const refresh = await request(behindKong.app)
+      .post('/v1/auth/refresh')
+      .set('origin', 'https://evil.example.com');
+    expect(refresh.status).toBe(403);
+    await behindKong.database.close();
+  });
+
   it('created every table', async () => {
     const result = await database.pool.query<{ table_name: string }>(
       `select table_name from information_schema.tables where table_schema = 'public'`,

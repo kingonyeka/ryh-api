@@ -50,6 +50,7 @@ export function createContainer(config: IdentityConfig): Container {
     tokenHashSecret: config.TOKEN_HASH_SECRET,
     appUrl: config.APP_URL,
     corsOrigins: config.CORS_ORIGINS,
+    corsViaGateway: config.CORS_VIA_GATEWAY,
     cookies: { secure: config.REFRESH_COOKIE_SECURE, sameSite: config.REFRESH_COOKIE_SAMESITE },
     exposeSecretsInLogs: config.DEV_LOG_AUTH_SECRETS,
     oauthClientIds: { google: config.GOOGLE_CLIENT_IDS, apple: config.APPLE_CLIENT_IDS },

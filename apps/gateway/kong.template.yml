@@ -1,0 +1,89 @@
+# Kong declarative configuration (DB-less): every route and plugin the gateway has.
+# ${IDENTITY_URL} and ${CORS_ORIGINS} are filled in by docker-entrypoint.sh at start-up,
+# so the same file works locally and on Render.
+_format_version: '3.0'
+
+services:
+  - name: identity
+    url: ${IDENTITY_URL}
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 15000
+    # Never replay a request: a retried POST could, for example, send two sign-up codes.
+    retries: 0
+    routes:
+      # Sign-in endpoints: strict per-IP limit against password guessing and code spamming.
+      - name: identity-auth-strict
+        paths:
+          - /v1/auth/login
+          - /v1/auth/register
+          - /v1/auth/magic-link
+          - /v1/auth/password
+          - /v1/auth/google
+          - /v1/auth/apple
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 20
+              hour: 200
+              limit_by: ip
+              policy: local
+              error_code: 429
+              error_message: Too many attempts. Please wait a moment and try again.
+      # Everything else identity serves: refresh, logout, account, public keys.
+      - name: identity
+        paths:
+          - /v1/auth
+          - /v1/account
+          - /.well-known/jwks.json
+        strip_path: false
+
+routes:
+  # The gateway's own health check (Render pings this). Answered by Kong, no service behind it.
+  - name: gateway-health
+    paths:
+      - ~/health$
+    methods:
+      - GET
+    plugins:
+      - name: request-termination
+        config:
+          status_code: 200
+          content_type: application/json
+          body: '{"status":"ok"}'
+
+plugins:
+  # CORS for every service, here at the edge, so even Kong's own answers (429, 413) reach the
+  # browser. Services run with CORS_VIA_GATEWAY=true and don't add these headers themselves.
+  # Preflight (OPTIONS) requests are answered by Kong and don't count towards rate limits.
+  - name: cors
+    config:
+      origins: ['${CORS_ORIGINS}']
+      methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+      headers: [Authorization, Content-Type, X-Request-Id, Idempotency-Key]
+      exposed_headers:
+        [X-Request-Id, Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset]
+      credentials: true
+      max_age: 600
+      preflight_continue: false
+  # One ID per request, passed to every service and returned to the caller (X-Request-Id).
+  - name: correlation-id
+    config:
+      header_name: X-Request-Id
+      generator: uuid
+      echo_downstream: true
+  # Reject bodies over 1 MB before they reach a service.
+  - name: request-size-limiting
+    config:
+      allowed_payload_size: 1
+      size_unit: megabytes
+      require_content_length: false
+  # Default limit for every route without its own.
+  - name: rate-limiting
+    config:
+      minute: 300
+      limit_by: ip
+      policy: local
+      error_code: 429
+      error_message: Too many requests. Please slow down.

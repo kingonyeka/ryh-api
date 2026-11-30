@@ -65,6 +65,32 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  
+  kong:
+    # The API gateway: the single front door. Open http://localhost:8000
+    build: ../apps/gateway
+    image: ryh-gateway:local
+    restart: unless-stopped
+    environment:
+      # identity runs on your machine (pnpm dev), not in Docker; this name reaches it.
+      IDENTITY_URL: ${KONG_IDENTITY_URL:-http://host.docker.internal:3001}
+      # The same frontend origins identity allows (CORS_ORIGINS in .env).
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # Locally the Admin API is reachable on 127.0.0.1:8001 (read-only in DB-less mode).
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      # Edit the template and run `pnpm gateway:reload`; no rebuild needed.
+      - ../apps/gateway/kong.template.yml:/kong/kong.template.yml:ro
+    ports:
+      - '127.0.0.1:${KONG_PROXY_PORT:-8000}:8000'
+      - '127.0.0.1:${KONG_ADMIN_PORT:-8001}:8001'
+    healthcheck:
+      test: ['CMD', 'kong', 'health']
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
 volumes:
   postgres-data:

@@ -61,6 +61,13 @@ export const identityEnvSchema = baseEnvSchema
     /** Browser origins allowed to call this API, comma-separated. */
     CORS_ORIGINS: originList,
 
+    /**
+     * true when Kong sits in front and adds the CORS headers (local with Kong, and on Render).
+     * identity then skips its own CORS headers so browsers don't see them twice. The origin
+     * check on cookie endpoints still uses CORS_ORIGINS either way.
+     */
+    CORS_VIA_GATEWAY: flag(false),
+
     /** Refresh cookie: HTTPS only. Set false only for plain-http local development. */
     REFRESH_COOKIE_SECURE: flag(true),
     /** lax when frontend and API share a site; none when they are on different sites. */

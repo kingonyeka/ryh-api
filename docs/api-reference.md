@@ -30,11 +30,10 @@ service.
 
 ## Basics
 
-| Environment  | Base URL                                                          |
-| ------------ | ----------------------------------------------------------------- |
-| Local        | `http://localhost:3001` (identity directly, until Kong is set up) |
-| Local (Kong) | `http://localhost:8000` _(coming with the gateway)_               |
-| Staging      | _to be announced (Render)_                                        |
+| Environment | Base URL                                                      |
+| ----------- | ------------------------------------------------------------- |
+| Local       | `http://localhost:8000` (the Kong gateway, for every service) |
+| Staging     | _to be announced (Render)_                                    |
 
 - **JSON everywhere.** Send `Content-Type: application/json`. Bodies are limited to 100 KB.
 - **Always send cookies:** use `credentials: 'include'` with `fetch`, or
@@ -47,6 +46,11 @@ service.
   `"+1 (555) 014-2290"` is stored as `"+15550142290"`.
 - **Request IDs:** every response has an `X-Request-Id` header, and every error body has a
   `requestId`. Include it when you report a bug, so the backend can find the logs.
+- **CORS:** the gateway allows the origins in the backend's `CORS_ORIGINS` (locally
+  `http://localhost:3000`). Tell the backend team if your dev server uses another port.
+- **Rate limits:** per IP, 20 requests a minute to the sign-in, sign-up, sign-in link and
+  password-reset endpoints (including Google/Apple), and 300 a minute to everything else.
+  `RateLimit-Remaining` and `RateLimit-Reset` headers show where you are.
 
 ---
 
@@ -134,6 +138,17 @@ problem details, with `Content-Type: application/problem+json`:
 - Some errors carry **extra fields** for the screen (`attemptsRemaining`, `retryAfterSeconds`,
   `maskedEmail`, …). They are listed with each endpoint.
 - When `retryAfterSeconds` is present, the `Retry-After` header carries the same number.
+
+**One exception: the gateway's own errors.** When the gateway refuses a request before it
+reaches a service, the body is just `{ "message": "…" }`, with no `code`:
+
+| Status | When                                      | What to do                                          |
+| ------ | ----------------------------------------- | --------------------------------------------------- |
+| 429    | Rate limit hit (`Retry-After` header set) | Show `message`; allow a retry after `Retry-After` s |
+| 413    | Body over 1 MB                            | Shouldn't happen with normal forms                  |
+| 404    | No such route                             | A wrong URL                                         |
+
+A safe rule: if a `429` has no `code`, it came from the gateway.
 
 **Validation errors** (`400 validation_failed`) list every bad field, so you can show each
 message under its input:
