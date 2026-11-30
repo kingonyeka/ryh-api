@@ -33,6 +33,8 @@ export interface AppSettings {
   /** The client web app, used to build links in emails. */
   appUrl: string;
   corsOrigins: readonly string[];
+  /** Kong adds the CORS headers, so identity must not (default false: identity adds them). */
+  corsViaGateway?: boolean;
   cookies: CookieSettings;
   exposeSecretsInLogs: boolean;
   /** Client IDs per provider. A provider with no IDs is switched off. */
@@ -95,7 +97,7 @@ export function createApp({
   const oauth = new OAuthService(db, sessions, verifiers);
 
   const app = createBaseApp({ logger });
-  app.use(cors({ allowedOrigins: settings.corsOrigins }));
+  if (!settings.corsViaGateway) app.use(cors({ allowedOrigins: settings.corsOrigins }));
 
   app.use(healthRouter({ database: () => database.ping() }));
   app.use(keysRouter(signer));

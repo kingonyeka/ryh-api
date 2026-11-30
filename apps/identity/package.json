@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
     "db:migrate:prod": "node dist/migrate.js",
-    "keys:generate": "tsx scripts/generate-signing-key.ts"
+    "keys:generate": "tsx scripts/generate-signing-key.ts",
+    "smoke:gateway": "tsx --env-file-if-exists=../../.env scripts/smoke-gateway.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

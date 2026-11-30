@@ -1,5 +1,5 @@
 # Kong declarative configuration (DB-less): every route and plugin the gateway has.
-# ${IDENTITY_URL} and other ${...} values are filled in by docker-entrypoint.sh at start-up,
+# ${IDENTITY_URL} and ${CORS_ORIGINS} are filled in by docker-entrypoint.sh at start-up,
 # so the same file works locally and on Render.
 _format_version: '3.0'
 
@@ -54,6 +54,19 @@ routes:
           body: '{"status":"ok"}'
 
 plugins:
+  # CORS for every service, here at the edge, so even Kong's own answers (429, 413) reach the
+  # browser. Services run with CORS_VIA_GATEWAY=true and don't add these headers themselves.
+  # Preflight (OPTIONS) requests are answered by Kong and don't count towards rate limits.
+  - name: cors
+    config:
+      origins: ['${CORS_ORIGINS}']
+      methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+      headers: [Authorization, Content-Type, X-Request-Id, Idempotency-Key]
+      exposed_headers:
+        [X-Request-Id, Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset]
+      credentials: true
+      max_age: 600
+      preflight_continue: false
   # One ID per request, passed to every service and returned to the caller (X-Request-Id).
   - name: correlation-id
     config:
