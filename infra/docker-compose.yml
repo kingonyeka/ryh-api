@@ -65,7 +65,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  
+
   kong:
     # The API gateway: the single front door. Open http://localhost:8000
     build: ../apps/gateway
