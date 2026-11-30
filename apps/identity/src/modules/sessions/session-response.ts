@@ -14,11 +14,13 @@ export function sendSession(
   session: IssuedSession,
   user: User,
   cookies: CookieSettings,
+  extra: Record<string, unknown> = {},
 ) {
   setRefreshCookie(res, session, cookies);
   res.status(status).json({
     accessToken: session.accessToken,
     accessTokenExpiresAt: session.accessTokenExpiresAt,
     user: toPublicUser(user),
+    ...extra,
   });
 }

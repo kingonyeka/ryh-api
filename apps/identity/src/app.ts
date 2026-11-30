@@ -6,20 +6,39 @@ import type { Logger } from '@ryh/logger';
 import type { IdentitySchema } from './db/schema';
 import { accountRouter } from './modules/account/account.routes';
 import { keysRouter } from './modules/keys/keys.routes';
+import { loginRouter } from './modules/login/login.routes';
+import { oauthRouter } from './modules/oauth/oauth.routes';
+import { OAuthService } from './modules/oauth/oauth.service';
+import {
+  createProviderVerifier,
+  PROVIDER_DEFAULTS,
+  type ProviderName,
+  type ProviderTokenVerifier,
+} from './modules/oauth/provider-tokens';
+import { magicLinkRouter } from './modules/magic-link/magic-link.routes';
+import { MagicLinkService } from './modules/magic-link/magic-link.service';
+import { passwordResetRouter } from './modules/password-reset/password-reset.routes';
+import { PasswordResetService } from './modules/password-reset/password-reset.service';
+import { LoginService } from './modules/login/login.service';
 import { registrationRouter } from './modules/registration/registration.routes';
 import { RegistrationService } from './modules/registration/registration.service';
 import type { CookieSettings } from './modules/sessions/cookies';
 import { sessionRouter } from './modules/sessions/session.routes';
 import { SessionService } from './modules/sessions/session.service';
 import { createTokenHasher } from './shared/crypto';
-import { loginRouter } from './modules/login/login.routes';
-import { LoginService } from './modules/login/login.service';
+import { OneTimeTokens } from './shared/one-time-tokens';
 
 export interface AppSettings {
   tokenHashSecret: string;
+  /** The client web app, used to build links in emails. */
+  appUrl: string;
   corsOrigins: readonly string[];
   cookies: CookieSettings;
   exposeSecretsInLogs: boolean;
+  /** Client IDs per provider. A provider with no IDs is switched off. */
+  oauthClientIds: Record<ProviderName, readonly string[]>;
+  /** Tests point this at fake Google/Apple key servers. */
+  oauthFetch?: typeof fetch;
 }
 
 export interface AppDependencies {
@@ -51,6 +70,29 @@ export function createApp({
   });
 
   const login = new LoginService(db, sessions);
+  const tokens = new OneTimeTokens(db, hashToken);
+  const linkDeps = {
+    db,
+    tokens,
+    sessions,
+    logger,
+    appUrl: settings.appUrl,
+    exposeSecretsInLogs: settings.exposeSecretsInLogs,
+  };
+  const magicLinks = new MagicLinkService(linkDeps);
+  const passwordResets = new PasswordResetService(linkDeps);
+
+  const verifiers: Partial<Record<ProviderName, ProviderTokenVerifier>> = {};
+  for (const provider of ['google', 'apple'] as const) {
+    const clientIds = settings.oauthClientIds[provider];
+    if (clientIds.length > 0) {
+      verifiers[provider] = createProviderVerifier(
+        { ...PROVIDER_DEFAULTS[provider], clientIds },
+        settings.oauthFetch,
+      );
+    }
+  }
+  const oauth = new OAuthService(db, sessions, verifiers);
 
   const app = createBaseApp({ logger });
   app.use(cors({ allowedOrigins: settings.corsOrigins }));
@@ -59,6 +101,9 @@ export function createApp({
   app.use(keysRouter(signer));
   app.use(registrationRouter(registration, settings.cookies));
   app.use(loginRouter(login, settings.cookies));
+  app.use(magicLinkRouter(magicLinks, settings.cookies));
+  app.use(passwordResetRouter(passwordResets));
+  app.use(oauthRouter(oauth, settings.cookies));
   app.use(sessionRouter(sessions, settings.cookies, settings.corsOrigins));
   app.use(accountRouter(db, verifier));
 

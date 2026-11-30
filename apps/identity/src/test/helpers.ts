@@ -14,9 +14,11 @@ export const TRUSTED_ORIGIN = 'http://localhost:3000';
 
 export const testSettings: AppSettings = {
   tokenHashSecret: 'test-token-hash-secret-at-least-32-characters',
+  appUrl: 'http://localhost:3000',
   corsOrigins: [TRUSTED_ORIGIN],
   cookies: { secure: false, sameSite: 'lax' },
   exposeSecretsInLogs: false,
+  oauthClientIds: { google: [], apple: [] },
 };
 
 /** A real identity app on the local Postgres, with a throwaway signing key. */

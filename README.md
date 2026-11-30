@@ -1,0 +1,472 @@
+# Reclaim Your Health — API
+
+The backend for **Reclaim Your Health (RYH)**: medical weight-loss consultations, a 12-week
+course, a shop, and the staff admin that runs it all.
+
+It is **six Express microservices** behind a **Kong API gateway**, in one TypeScript monorepo.
+The client web app and the admin web app are separate frontends that only ever talk to Kong.
+
+> **Frontend developers:** start with [`docs/api-reference.md`](docs/api-reference.md). It lists
+> every endpoint, request, response and error code, plus which screen uses which endpoint.
+
+---
+
+## Contents
+
+1. [Status](#status)
+2. [Architecture](#architecture)
+3. [The six services](#the-six-services)
+4. [How the services communicate](#how-the-services-communicate)
+5. [Major flows, step by step](#major-flows-step-by-step)
+6. [Repository layout](#repository-layout)
+7. [Getting started (Windows / PowerShell)](#getting-started-windows--powershell)
+8. [Everyday commands](#everyday-commands)
+9. [Conventions](#conventions)
+10. [Security](#security)
+11. [Deploying to Render (staging)](#deploying-to-render-staging)
+
+---
+
+## Status
+
+| Part                               | Status                                                            |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest |
+| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit (Docker Compose)     |
+| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `testing`            |
+| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple  |
+| identity — account                 | 🟡 `GET /v1/account/me` only; profile settings next               |
+| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                     |
+| Kong API gateway                   | ⏳ Next                                                           |
+| comms (Twilio)                     | ⏳ Planned — until then, codes and links are printed in the logs  |
+| care, commerce, learning, platform | ⏳ Planned                                                        |
+| Render staging                     | ⏳ Planned (identity already has a Dockerfile)                    |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Frontends
+    WEB[Client web app]
+    ADMIN[Admin web app]
+  end
+
+  WEB --> KONG
+  ADMIN --> KONG
+
+  KONG[Kong API gateway<br/>routing · CORS · rate limits · request IDs]
+
+  KONG --> ID[identity :3001]
+  KONG --> CARE[care :3002]
+  KONG --> COM[commerce :3003]
+  KONG --> LRN[learning :3004]
+  KONG --> CMS[comms :3005]
+  KONG --> PLT[platform :3006]
+
+  ID --- IDDB[(identity DB)]
+  CARE --- CAREDB[(care DB)]
+  COM --- COMDB[(commerce DB)]
+  LRN --- LRNDB[(learning DB)]
+  CMS --- CMSDB[(comms DB)]
+  PLT --- PLTDB[(platform DB)]
+
+  ID -. events .-> MQ{{RabbitMQ}}
+  CARE -. events .-> MQ
+  COM -. events .-> MQ
+  LRN -. events .-> MQ
+  MQ -. events .-> CMS
+  MQ -. events .-> CARE
+  MQ -. events .-> LRN
+
+  CMS --> TW[Twilio<br/>SendGrid email · SMS]
+  ID -. verify ID tokens .-> GA[Google / Apple]
+```
+
+The main ideas:
+
+- **One way in.** Browsers only call Kong. Kong forwards `/v1/auth/*` and `/v1/account/*` to
+  identity, `/v1/consultations/*` to care, and so on. Services are never exposed directly.
+- **One database per service.** Each service has its own Postgres database and its own login.
+  A service never reads another service's tables. If it needs another service's data, it asks
+  that service over HTTP or keeps its own copy, updated from events.
+- **Identity is the only service that creates tokens.** Every service checks tokens on its own,
+  using identity's public keys. A normal request never needs a call to identity.
+- **Slow or optional work happens through events.** Sending an email, for example, never blocks
+  the request that caused it.
+- **Admin isn't a separate service.** Admin endpoints live inside the service that owns the
+  data (for example `GET /v1/admin/consultations` in care). They are protected by staff
+  permissions, and the admin app is just another frontend.
+
+---
+
+## The six services
+
+| Service      | Port | Owns                                                                                          |
+| ------------ | ---- | --------------------------------------------------------------------------------------------- |
+| **identity** | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
+| **care**     | 3002 | Consultations, medical intake, clinicians, schedules, care plans                              |
+| **commerce** | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
+| **learning** | 3004 | The 12-week course: modules, lessons, enrolments, progress                                    |
+| **comms**    | 3005 | Every email and SMS (Twilio), templates, notification preferences, delivery logs              |
+| **platform** | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
+
+Each service has the same shape:
+
+```
+apps/<service>/
+  src/
+    main.ts         starts the HTTP server
+    migrate.ts      applies database migrations (run before each deploy)
+    config.ts       every env var the service reads, validated at start-up
+    container.ts    creates long-lived objects once (logger, DB, token tools)
+    app.ts          builds the Express app: middleware + routers
+    db/schema.ts    Drizzle table definitions
+    modules/<feature>/
+      <feature>.routes.ts    HTTP: parse the request, call the service, send the response
+      <feature>.schemas.ts   Zod schemas for request bodies
+      <feature>.service.ts   the business rules
+      <feature>.test.ts      tests against a real Postgres
+  drizzle/          generated SQL migrations
+  Dockerfile
+```
+
+---
+
+## How the services communicate
+
+There are three ways, each used for a different job.
+
+### 1. Frontend → Kong → service (HTTP, synchronous)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant K as Kong
+  participant C as care
+  B->>K: GET /v1/consultations<br/>Authorization: Bearer <access token>
+  K->>K: add X-Request-Id, apply rate limit
+  K->>C: forward
+  C->>C: verify token signature with identity's public key (cached)
+  C->>C: check permission, e.g. consultations:read
+  C-->>K: 200 JSON
+  K-->>B: 200 JSON
+```
+
+- The **access token** is a short-lived (15 min) JWT signed by identity with **ES256**.
+  It carries `sub` (user ID), `typ` (`client`, `staff` or `service`), `sid` (session ID) and
+  `perms` (permissions).
+- Each service fetches identity's public keys **once** from `GET /.well-known/jwks.json` and
+  caches them (`@ryh/auth` → `remoteJwks`). After that, checking a token is pure CPU work.
+- Shared middleware: `authenticate` (valid token?), `requireActorType('staff')`,
+  `requirePermission('orders:refund')`.
+- `X-Request-Id` is passed through every hop and written in every log line, so you can follow
+  one request across services.
+
+### 2. Service → RabbitMQ → service (events, asynchronous)
+
+Used when something happened and other services may want to react: a member registered, a
+password changed, an order was paid.
+
+```mermaid
+sequenceDiagram
+  participant S as identity
+  participant DB as identity DB
+  participant R as Relay
+  participant MQ as RabbitMQ
+  participant C as comms
+  S->>DB: BEGIN; write the change; write the event to outbox_messages; COMMIT
+  R->>DB: read unsent outbox rows
+  R->>MQ: publish identity.user.registered.v1
+  R->>DB: mark as sent
+  MQ->>C: deliver
+  C->>C: send the welcome email (Twilio SendGrid)
+```
+
+- **Transactional outbox.** The event is saved in the **same database transaction** as the
+  change. This means there's never "account created but welcome email lost", or "email sent but
+  account rolled back". A relay publishes the saved rows to RabbitMQ afterwards.
+  _Today: identity writes the outbox rows. The relay and the comms consumer come with the comms
+  service._
+- **Event names** follow `<service>.<thing>.<what happened>.v<version>`, for example
+  `identity.password.changed.v1`. The version lets a payload change without breaking consumers.
+- Consumers must be **idempotent**: an event may be delivered more than once.
+
+Identity's events so far:
+
+| Event                                     | Sent when                       | comms will send               |
+| ----------------------------------------- | ------------------------------- | ----------------------------- |
+| `identity.registration_code.requested.v1` | Sign-up step 1, or resend       | 6-digit code by SMS and email |
+| `identity.user.registered.v1`             | An account is created (any way) | Welcome email                 |
+| `identity.magic_link.requested.v1`        | "Email me a sign-in link"       | Sign-in link email            |
+| `identity.password_reset.requested.v1`    | "Forgot password"               | Reset link email              |
+| `identity.password.changed.v1`            | Password reset or changed       | "Your password was changed"   |
+
+### 3. Service → service (HTTP, synchronous, rare)
+
+Used only when a service needs an answer right now (for example, commerce asking care whether a
+consultation slot is still free). The calling service sends a **service token**
+(`typ: "service"`) with only the permissions it needs. _Planned: service tokens arrive with
+the first service that needs one._
+
+**Rule of thumb:** if the caller can carry on without waiting, use an event. If it needs the
+answer to continue, use HTTP.
+
+---
+
+## Major flows, step by step
+
+✅ = built, ⏳ = planned. Endpoint details are in the [API reference](docs/api-reference.md).
+
+### ✅ Sign up (email + phone, 3 steps)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant I as identity
+  participant MQ as RabbitMQ → comms
+  B->>I: POST /v1/auth/register {fullName, email, phone}
+  I->>I: email/phone free? save registration + hashed 6-digit code
+  I-->>MQ: registration_code.requested (code by SMS + email)
+  I-->>B: 201 {registrationId, phoneMasked, codeExpiresAt, resendAvailableAt}
+  B->>I: POST /v1/auth/register/verify {registrationId, code}
+  I-->>B: 200 {registrationToken}
+  B->>I: POST /v1/auth/register/complete {registrationToken, password}
+  I->>I: create user (email + phone verified), hash password (Argon2id), start session
+  I-->>MQ: user.registered (welcome email)
+  I-->>B: 201 {accessToken, user} + Set-Cookie ryh_refresh
+```
+
+- The code is valid for 10 minutes, can be resent after 30 seconds, and allows 5 wrong tries.
+- Nothing is created in `users` until step 3, so abandoned sign-ups don't leave half-made
+  accounts behind.
+
+### ✅ Log in, stay logged in, log out
+
+1. `POST /v1/auth/login` → access token in the body, refresh token in an **httpOnly cookie**
+   (`ryh_refresh`, only sent to `/v1/auth/*`).
+2. The frontend keeps the access token **in memory** and sends it as `Authorization: Bearer`.
+3. When a call answers `401 token_expired`, the frontend calls `POST /v1/auth/refresh`. The
+   browser sends the cookie automatically; identity returns a new access token and **rotates**
+   the cookie.
+4. If an old refresh token is ever reused (a sign it was stolen), identity ends that whole
+   session.
+5. "Keep me logged in" = 30-day cookie. Otherwise the cookie disappears when the browser closes,
+   and the server also ends the session after 12 hours.
+6. 5 wrong passwords → log-in paused for 15 minutes (`423 account_locked`).
+7. `POST /v1/auth/logout` ends this device's session and clears the cookie.
+
+### ✅ Passwordless (sign-in link)
+
+`POST /v1/auth/magic-link` → event → comms emails a link to
+`APP_URL/auth/sign-in-link?token=…` → that page calls `POST /v1/auth/magic-link/verify` →
+signed in. The link works once and expires after 15 minutes. A new link cancels older ones.
+
+### ✅ Forgot password
+
+`POST /v1/auth/password/forgot` (always `202`, so nobody can use it to find out who has an
+account) → email with `APP_URL/auth/reset-password?token=…` → the page calls
+`/password/reset/check` (good, or `410` expired) → `POST /v1/auth/password/reset`. The new
+password is saved, **every device is signed out**, and `password.changed` is sent.
+
+### ✅ Google and Apple
+
+The frontend gets an **ID token** from Google or Apple and sends it to `POST /v1/auth/google`
+or `/apple`. Identity verifies it against the provider's public keys and checks that it was
+issued for our client ID. Then:
+
+- account already linked → log in;
+- the same verified email already has an account → link, then log in;
+- otherwise → create the account (`201`, `isNewUser: true`).
+
+These endpoints stay switched off (`503 provider_not_configured`) until `GOOGLE_CLIENT_IDS` /
+`APPLE_CLIENT_IDS` are set.
+
+### ⏳ Book and pay for a consultation (how the services will work together)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant CA as care
+  participant CO as commerce
+  participant MQ as RabbitMQ
+  participant CM as comms
+  B->>CA: POST /v1/consultations (slot, intake) — token checked locally
+  CA->>CA: hold the slot (status: pending_payment)
+  CA-->>B: 201 {consultationId}
+  B->>CO: POST /v1/checkout {consultationId}
+  CO-->>B: payment session
+  Note over CO: payment provider confirms (webhook)
+  CO-->>MQ: commerce.order.paid.v1
+  MQ->>CA: confirm the consultation
+  MQ->>CM: send the receipt
+  CA-->>MQ: care.consultation.confirmed.v1
+  MQ->>CM: send the confirmation email + SMS
+```
+
+_This is the planned design. The payment provider hasn't been chosen yet and will be confirmed
+before anything is built._
+
+### ⏳ Staff (admin) access
+
+Staff log in through identity too. Their tokens have `typ: "staff"` and the permissions from
+their roles. Each service protects its `/v1/admin/*` routes with `requirePermission(...)`.
+
+---
+
+## Repository layout
+
+```
+ryh-api/
+├── apps/
+│   └── identity/            the identity service (more services land here)
+├── packages/                shared code, used by every service
+│   ├── config/   @ryh/config   load + validate env vars with Zod
+│   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
+│   ├── http/     @ryh/http     Express base app, errors (RFC 9457), validation, CORS, health
+│   ├── auth/     @ryh/auth     ES256 signing (identity only), verification, JWKS, middleware
+│   ├── db/       @ryh/db       Drizzle + pg connection, migrations, error helpers
+│   └── testing/  @ryh/testing  test keys and a silent logger
+├── infra/
+│   ├── docker-compose.yml   Postgres, Redis, RabbitMQ, Mailpit for local development
+│   └── postgres/init.sql    one database + one login per service
+├── docs/
+│   └── api-reference.md     every endpoint, for the frontend
+├── .env.example             every variable, with safe local defaults
+└── turbo.json, pnpm-workspace.yaml, tsconfig.base.json, eslint.config.mjs, …
+```
+
+---
+
+## Getting started (Windows / PowerShell)
+
+### Prerequisites
+
+- **Node.js 22 or newer** (`node -v`)
+- **pnpm**: `corepack enable` (the exact version is pinned in `package.json`)
+- **Docker Desktop**, running
+- **Git**
+
+### First-time setup
+
+```powershell
+git clone <repo-url> ryh-api
+cd ryh-api
+pnpm install
+
+# 1. Environment file
+Copy-Item .env.example .env
+
+# 2. Identity's signing key: prints JWT_SIGNING_KEY_ID and JWT_SIGNING_KEY_BASE64.
+#    Paste both into .env (never into .env.example).
+pnpm --filter @ryh/identity keys:generate
+
+# 3. TOKEN_HASH_SECRET: paste the output into .env
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+
+# 4. Start Postgres, Redis, RabbitMQ and Mailpit
+pnpm infra:up
+
+# 5. Create identity's tables
+pnpm --filter @ryh/identity db:migrate
+
+# 6. Run it
+pnpm --filter @ryh/identity dev
+```
+
+Then check it: <http://localhost:3001/health/ready> should answer
+`{"status":"ok","checks":{"database":"ok"}}`.
+
+> Until the comms service exists, sign-up codes and email links are printed in the identity
+> terminal (`DEV_LOG_AUTH_SECRETS=true`, local only; the service refuses to start with it in
+> production).
+
+### Local tools
+
+| Tool             | URL                      | Login                         |
+| ---------------- | ------------------------ | ----------------------------- |
+| RabbitMQ UI      | <http://localhost:15672> | `ryh` / `ryh_dev`             |
+| Mailpit (emails) | <http://localhost:8025>  | —                             |
+| Postgres         | `localhost:5432`         | see `infra/postgres/init.sql` |
+
+---
+
+## Everyday commands
+
+| Command                                      | What it does                                     |
+| -------------------------------------------- | ------------------------------------------------ |
+| `pnpm infra:up` / `infra:down`               | Start / stop local infrastructure                |
+| `pnpm infra:reset`                           | Stop **and delete** all local data (fresh start) |
+| `pnpm --filter @ryh/identity dev`            | Run identity with auto-reload                    |
+| `pnpm --filter @ryh/identity test`           | Identity's tests (needs `infra:up`)              |
+| `pnpm --filter @ryh/identity db:generate`    | Create a migration after changing `db/schema.ts` |
+| `pnpm --filter @ryh/identity db:migrate`     | Apply migrations locally                         |
+| `pnpm build` / `lint` / `typecheck` / `test` | Run across every package (Turborepo, cached)     |
+| `pnpm format` / `format:check`               | Prettier                                         |
+
+Build the identity image (from the repo root):
+
+```powershell
+docker build -f apps/identity/Dockerfile -t ryh-identity .
+```
+
+---
+
+## Conventions
+
+- **Branches:** `feat/<thing>`, `fix/<thing>`, `chore/<thing>`, `docs/<thing>`. Never commit
+  straight to `main`; every change goes through a PR.
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org), checked by
+  commitlint, e.g. `feat(identity): google and apple sign-in`. Scopes: `identity`, `care`,
+  `commerce`, `learning`, `comms`, `platform`, `shared`, `gateway`, `infra`, `ci`, `docs`,
+  `deps`, `repo`. Use several `-m` parts, each line under 100 characters.
+- **Errors:** always RFC 9457 problem details with a stable `code`. The frontend branches on
+  `code`, never on the message text.
+- **Validation:** every request body is parsed with Zod (`parse(schema, req.body)`) before use.
+- **Config:** every env var is declared in the service's `config.ts`. A missing or invalid value
+  stops the service at start-up, with the variable named in the error.
+- **Tests:** they run against a real Postgres and the coverage gate is 80% (identity is at ~99%).
+- **Times:** stored and returned as ISO 8601 UTC.
+
+---
+
+## Security
+
+- **Passwords:** Argon2id (OWASP settings: 19 MiB memory, 2 iterations), 8–128 characters with
+  a number and an uppercase letter.
+- **Codes, links and refresh tokens:** stored only as HMAC-SHA256 hashes (`TOKEN_HASH_SECRET`),
+  compared in constant time, and single-use.
+- **Access tokens:** ES256, 15 minutes. The private key exists only in identity.
+- **Refresh tokens:** httpOnly, `Secure`, `SameSite` cookie scoped to `/v1/auth`. Rotated on
+  every use, with reuse detection.
+- **CSRF:** cookie endpoints refuse browser requests from origins that aren't in `CORS_ORIGINS`.
+- **Brute force:** 5 wrong codes per sign-up; 5 wrong passwords → 15-minute pause; resend
+  timers. Kong rate limits will be added on top.
+- **Privacy:** "forgot password" never reveals whether an account exists; logs redact
+  passwords, tokens and cookies.
+- **Secrets:** only in `.env` (git-ignored) or Render's environment. `.env.example` keeps secret
+  values empty.
+- **Containers:** multi-stage builds, production dependencies only, run as the non-root `node`
+  user.
+
+---
+
+## Deploying to Render (staging)
+
+_Planned. These are the settings the identity service is already built for._
+
+| Setting              | Value                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service type         | Web Service, Docker                                                                                                                                                        |
+| Dockerfile path      | `apps/identity/Dockerfile`                                                                                                                                                 |
+| Docker build context | `.` (repo root)                                                                                                                                                            |
+| Pre-deploy command   | `node apps/identity/dist/migrate.js`                                                                                                                                       |
+| Health check path    | `/health/ready`                                                                                                                                                            |
+| Environment          | everything in the identity section of `.env.example`, plus `NODE_ENV=production`, `IDENTITY_DATABASE_SSL=true`, `REFRESH_COOKIE_SECURE=true`, `DEV_LOG_AUTH_SECRETS=false` |
+
+`REFRESH_COOKIE_SAMESITE` should be `lax` when the frontend and API share a domain (e.g.
+`app.ryh.com` and `api.ryh.com`). It must be `none` when they are on different sites, for
+example two `*.onrender.com` addresses.
+
+Still to confirm before staging: how Redis and RabbitMQ run on Render, and the staging domains.

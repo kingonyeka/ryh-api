@@ -18,6 +18,17 @@ const originList = z
   )
   .pipe(z.array(z.url()));
 
+/** "id-1, id-2" → ['id-1', 'id-2'] */
+const idList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+
 /** Every setting the identity service reads. It refuses to start if any is missing or invalid. */
 export const identityEnvSchema = baseEnvSchema
   .extend({
@@ -54,6 +65,14 @@ export const identityEnvSchema = baseEnvSchema
     REFRESH_COOKIE_SECURE: flag(true),
     /** lax when frontend and API share a site; none when they are on different sites. */
     REFRESH_COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+
+    /**
+     * Google OAuth client IDs (web, iOS, …), comma-separated. Empty = Google sign-in is off
+     * and the endpoint answers 503 provider_not_configured.
+     */
+    GOOGLE_CLIENT_IDS: idList,
+    /** Apple Services ID (web) and/or bundle IDs (iOS), comma-separated. Empty = Apple is off. */
+    APPLE_CLIENT_IDS: idList,
 
     /** Local development only: print sign-up codes and links in the logs. */
     DEV_LOG_AUTH_SECRETS: flag(false),

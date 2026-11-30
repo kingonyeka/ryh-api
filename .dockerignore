@@ -1,0 +1,19 @@
+# Keep images small and secrets out of them.
+**/node_modules
+**/dist
+**/coverage
+**/.turbo
+**/*.tsbuildinfo
+**/*.log
+
+.env
+.env.*
+!.env.example
+
+.git
+.github
+.husky
+.vscode
+.idea
+docs
+**/*.md

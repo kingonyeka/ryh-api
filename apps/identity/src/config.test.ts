@@ -21,6 +21,21 @@ describe('loadIdentityConfig', () => {
     expect(config.REFRESH_COOKIE_SECURE).toBe(true);
     expect(config.REFRESH_COOKIE_SAMESITE).toBe('lax');
     expect(config.DEV_LOG_AUTH_SECRETS).toBe(false);
+    expect(config.GOOGLE_CLIENT_IDS).toEqual([]);
+    expect(config.APPLE_CLIENT_IDS).toEqual([]);
+  });
+
+  it('splits the Google and Apple client IDs into lists', () => {
+    const config = loadIdentityConfig({
+      ...validEnv,
+      GOOGLE_CLIENT_IDS: 'web.apps.googleusercontent.com, ios.apps.googleusercontent.com',
+      APPLE_CLIENT_IDS: 'com.reclaimyourhealth.web,',
+    });
+    expect(config.GOOGLE_CLIENT_IDS).toEqual([
+      'web.apps.googleusercontent.com',
+      'ios.apps.googleusercontent.com',
+    ]);
+    expect(config.APPLE_CLIENT_IDS).toEqual(['com.reclaimyourhealth.web']);
   });
 
   it('splits CORS_ORIGINS into a list', () => {
