@@ -1,14 +1,11 @@
-import { join } from 'node:path';
 import { runMigrations } from '@ryh/db';
 import { loadIdentityConfig } from './config';
 import { createContainer } from './container';
-
-/** The generated SQL lives in apps/identity/drizzle, one level above both src/ and dist/. */
-export const MIGRATIONS_FOLDER = join(__dirname, '..', 'drizzle');
+import { MIGRATIONS_FOLDER } from './migrations-folder';
 
 /**
- * Applies pending migrations, then exits. Run before each deploy (Render's pre-deploy command)
- * rather than on every start, so several instances never migrate at the same time.
+ * Applies pending migrations, then exits. Use it before each deploy when running more than one
+ * instance; with a single instance (Render's free plan), MIGRATE_ON_START=true does this instead.
  */
 async function main() {
   const { logger, database } = createContainer(loadIdentityConfig());

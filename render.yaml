@@ -34,8 +34,6 @@ services:
     branch: main
     dockerfilePath: ./apps/identity/Dockerfile
     dockerContext: .
-    # Free plan has no pre-deploy step: migrate, then start. Safe because free runs one instance.
-    dockerCommand: sh -c "node apps/identity/dist/migrate.js && node apps/identity/dist/main.js"
     healthCheckPath: /health/ready
     autoDeployTrigger: checksPass
     buildFilter:
@@ -60,6 +58,9 @@ services:
         value: 'true'
       - key: LOG_LEVEL
         value: info
+      # Free plan has no pre-deploy step, so identity migrates when it starts (one instance only).
+      - key: MIGRATE_ON_START
+        value: 'true'
       - key: IDENTITY_DATABASE_URL
         fromDatabase:
           name: ryh-postgres

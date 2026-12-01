@@ -81,6 +81,12 @@ export const identityEnvSchema = baseEnvSchema
     /** Apple Services ID (web) and/or bundle IDs (iOS), comma-separated. Empty = Apple is off. */
     APPLE_CLIENT_IDS: idList,
 
+    /**
+     * Apply database migrations when the service starts. Only for a single instance, e.g.
+     * Render's free plan, which has no pre-deploy step. Otherwise run migrate.js before deploys.
+     */
+    MIGRATE_ON_START: flag(false),
+
     /** Local development only: print sign-up codes and links in the logs. */
     DEV_LOG_AUTH_SECRETS: flag(false),
   })
