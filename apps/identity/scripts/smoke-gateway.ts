@@ -17,6 +17,12 @@ const GATEWAY = (process.env.GATEWAY_URL ?? 'http://localhost:8000').replace(/\/
 const ORIGIN = (process.env.CORS_ORIGINS ?? 'http://localhost:3000').split(',')[0]!.trim();
 const DATABASE_URL = process.env.IDENTITY_DATABASE_URL;
 
+/** identity's own address, to prove it refuses requests that skip Kong. Locally :3001. */
+const IDENTITY_DIRECT = (
+  process.env.IDENTITY_DIRECT_URL ??
+  (GATEWAY.includes('localhost') ? `http://localhost:${process.env.PORT ?? '3001'}` : '')
+).replace(/\/$/, '');
+
 let failures = 0;
 
 function check(label: string, ok: boolean, detail = '') {
@@ -103,6 +109,23 @@ async function main() {
     jwks.headers.get('x-request-id') === requestId,
     `got "${jwks.headers.get('x-request-id')}"`,
   );
+
+  // identity refuses requests that skip Kong (only when GATEWAY_SECRET is set)
+  if (IDENTITY_DIRECT) {
+    const direct = await fetch(`${IDENTITY_DIRECT}/.well-known/jwks.json`);
+    const body = (await direct.json().catch(() => ({}))) as { code?: string };
+    check(
+      'Calling identity directly (skipping Kong) is refused',
+      direct.status === 403 && body.code === 'gateway_required',
+      `got ${direct.status} ${body.code ?? ''}`,
+    );
+    const health = await fetch(`${IDENTITY_DIRECT}/health/ready`);
+    check(
+      "identity's health check still answers directly",
+      health.status === 200,
+      `got ${health.status}`,
+    );
+  }
 
   // 4. Sign up through Kong
   const id = `${Date.now()}`.slice(-9);

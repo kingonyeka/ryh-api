@@ -1,5 +1,5 @@
 # Kong declarative configuration (DB-less): every route and plugin the gateway has.
-# ${IDENTITY_URL} and ${CORS_ORIGINS} are filled in by docker-entrypoint.sh at start-up,
+# The IDENTITY_URL, CORS_ORIGINS and GATEWAY_SECRET placeholders are filled in by docker-entrypoint.sh,
 # so the same file works locally and on Render.
 _format_version: '3.0'
 
@@ -11,6 +11,15 @@ services:
     write_timeout: 15000
     # Never replay a request: a retried POST could, for example, send two sign-up codes.
     retries: 0
+    plugins:
+      # Proves to identity that a request came through Kong. Any X-Gateway-Secret a client sends
+      # is removed first, then Kong's own is added; identity refuses requests without it.
+      - name: request-transformer
+        config:
+          remove:
+            headers: [X-Gateway-Secret]
+          add:
+            headers: ['X-Gateway-Secret:${GATEWAY_SECRET}']
     routes:
       # Sign-in endpoints: strict per-IP limit against password guessing and code spamming.
       - name: identity-auth-strict
