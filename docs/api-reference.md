@@ -10,6 +10,7 @@ service.
 
 ## Contents
 
+0. [Start here: staging is live](#start-here-staging-is-live)
 1. [Basics](#basics)
 2. [Sessions and tokens (read this first)](#sessions-and-tokens-read-this-first)
 3. [Errors](#errors)
@@ -28,12 +29,70 @@ service.
 
 ---
 
+## Start here: staging is live
+
+You can build against the deployed API now. Auth is complete: sign-up, log-in, sign-in links,
+forgot password, sessions and Google. Apple is wired up but switched off for now.
+
+| What             | Value                                                                       |
+| ---------------- | --------------------------------------------------------------------------- |
+| **Base URL**     | `https://ryh-gateway.onrender.com`                                          |
+| Allowed origin   | `http://localhost:3000` (run your dev server there, or ask us to add yours) |
+| Health check     | `GET https://ryh-gateway.onrender.com/health` → `{"status":"ok"}`           |
+| Google Client ID | Ask the backend team (the same ID goes in your Google button)               |
+
+```env
+# .env.local (Next.js)
+NEXT_PUBLIC_API_URL=https://ryh-gateway.onrender.com
+```
+
+```ts
+// Every call: send cookies, send JSON, send the access token when you have one.
+export async function api<T>(path: string, init: RequestInit = {}, accessToken?: string) {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...init.headers,
+    },
+  });
+  const body = res.status === 204 ? undefined : await res.json();
+  if (!res.ok) throw body; // RFC 9457 error: branch on body.code
+  return body as T;
+}
+```
+
+### Things that are different on staging (for now)
+
+- **The first request after a quiet spell is slow.** Staging runs on free servers that sleep
+  after 15 minutes without traffic; waking takes up to a minute or two. Show a loading state and
+  don't use short fetch timeouts. After that, it's normal speed.
+- **No real emails or texts yet.** Sign-up codes, sign-in links and reset links are printed in
+  the backend's logs. Ask the backend team for the code or link when you test. The links point
+  to `http://localhost:3000/auth/sign-in-link?token=…` and
+  `http://localhost:3000/auth/reset-password?token=…`, so they open in your local app.
+- **Use Chrome for testing.** The API and your app are on different sites, so the refresh
+  cookie is `SameSite=None; Secure`. Chrome accepts it; Safari and Brave may block it, which
+  makes "stay logged in" fail after a page reload. This goes away when the app and API share a
+  domain (`app.…` / `api.…`).
+- **Google sign-in is in test mode.** Only Google accounts added as test users can sign in;
+  send your Gmail address to the backend team. Others see an "access blocked" screen.
+- **Apple sign-in answers `503 provider_not_configured`.** Hide or disable the Apple button on
+  that code until it's switched on.
+- **Always call the gateway URL above.** The identity service's own URL refuses requests that
+  don't come through the gateway (`403 gateway_required`).
+- **Test data may be reset.** The staging database is for development and can be wiped.
+
+---
+
 ## Basics
 
 | Environment | Base URL                                                      |
 | ----------- | ------------------------------------------------------------- |
 | Local       | `http://localhost:8000` (the Kong gateway, for every service) |
-| Staging     | _to be announced (Render)_                                    |
+| Staging     | `https://ryh-gateway.onrender.com`                            |
 
 - **JSON everywhere.** Send `Content-Type: application/json`. Bodies are limited to 100 KB.
 - **Always send cookies:** use `credentials: 'include'` with `fetch`, or
@@ -577,6 +636,7 @@ All codes identity can return, in one list.
 | `token_missing`                  | 401    | No bearer token                                          |
 | `token_expired`                  | 401    | Access token expired, refresh                            |
 | `token_invalid`                  | 401    | Bad token                                                |
+| `gateway_required`               | 403    | Called a service's own URL instead of the gateway        |
 | `forbidden`                      | 403    | Signed in but not allowed                                |
 
 ---
