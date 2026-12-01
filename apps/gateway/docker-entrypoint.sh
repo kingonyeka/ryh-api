@@ -4,12 +4,22 @@ set -eu
 
 : "${IDENTITY_URL:?IDENTITY_URL is required, e.g. http://host.docker.internal:3001}"
 : "${CORS_ORIGINS:?CORS_ORIGINS is required, e.g. http://localhost:3000}"
+: "${GATEWAY_SECRET:?GATEWAY_SECRET is required (the shared secret Kong sends to services)}"
+
+# The secret is placed inside the config as-is, so only allow safe characters (base64/base64url).
+case "$GATEWAY_SECRET" in
+  *[!A-Za-z0-9+/=_-]*) echo "GATEWAY_SECRET may only contain letters, digits and + / = _ -" >&2; exit 1 ;;
+esac
+if [ "${#GATEWAY_SECRET}" -lt 32 ]; then
+  echo "GATEWAY_SECRET must be at least 32 characters" >&2; exit 1
+fi
 
 # "https://a.com, https://b.com" -> https://a.com', 'https://b.com (the template adds the outer quotes)
 origins=$(printf '%s' "$CORS_ORIGINS" | tr -d " '" | sed "s/,/', '/g")
 
 sed -e "s|\${IDENTITY_URL}|${IDENTITY_URL}|g" \
   -e "s|\${CORS_ORIGINS}|${origins}|g" \
+  -e "s|\${GATEWAY_SECRET}|${GATEWAY_SECRET}|g" \
   /kong/kong.template.yml > /tmp/kong.yml
 
 export KONG_DECLARATIVE_CONFIG=/tmp/kong.yml

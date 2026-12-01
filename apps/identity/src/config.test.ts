@@ -23,6 +23,7 @@ describe('loadIdentityConfig', () => {
     expect(config.DEV_LOG_AUTH_SECRETS).toBe(false);
     expect(config.CORS_VIA_GATEWAY).toBe(false);
     expect(config.MIGRATE_ON_START).toBe(false);
+    expect(config.GATEWAY_SECRET).toBeUndefined();
     expect(config.GOOGLE_CLIENT_IDS).toEqual([]);
     expect(config.APPLE_CLIENT_IDS).toEqual([]);
   });
@@ -38,6 +39,15 @@ describe('loadIdentityConfig', () => {
       'ios.apps.googleusercontent.com',
     ]);
     expect(config.APPLE_CLIENT_IDS).toEqual(['com.reclaimyourhealth.web']);
+  });
+
+  it('reads GATEWAY_SECRET, treats an empty one as off and rejects a short one', () => {
+    const secret = 'a-gateway-secret-of-at-least-32-characters';
+    expect(loadIdentityConfig({ ...validEnv, GATEWAY_SECRET: secret }).GATEWAY_SECRET).toBe(secret);
+    expect(loadIdentityConfig({ ...validEnv, GATEWAY_SECRET: '' }).GATEWAY_SECRET).toBeUndefined();
+    expect(() => loadIdentityConfig({ ...validEnv, GATEWAY_SECRET: 'short' })).toThrow(
+      /GATEWAY_SECRET/,
+    );
   });
 
   it('splits CORS_ORIGINS into a list', () => {

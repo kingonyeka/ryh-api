@@ -58,6 +58,24 @@ describe('identity app', () => {
     await behindKong.database.close();
   });
 
+  it('serves only requests from Kong when GATEWAY_SECRET is set', async () => {
+    const secret = 'a-gateway-secret-of-at-least-32-characters';
+    const locked = createTestContext({ settings: { gatewaySecret: secret } });
+
+    const direct = await request(locked.app).get('/.well-known/jwks.json');
+    expect(direct.status).toBe(403);
+    expect(direct.body.code).toBe('gateway_required');
+
+    const viaKong = await request(locked.app)
+      .get('/.well-known/jwks.json')
+      .set('x-gateway-secret', secret);
+    expect(viaKong.status).toBe(200);
+
+    // Render's health checks call identity directly, without the secret.
+    expect((await request(locked.app).get('/health/ready')).status).toBe(200);
+    await locked.database.close();
+  });
+
   it('created every table', async () => {
     const result = await database.pool.query<{ table_name: string }>(
       `select table_name from information_schema.tables where table_schema = 'public'`,

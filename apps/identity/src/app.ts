@@ -1,7 +1,14 @@
 import type { Express } from 'express';
 import type { TokenSigner, TokenVerifier } from '@ryh/auth';
 import type { Database } from '@ryh/db';
-import { cors, createBaseApp, errorHandler, healthRouter, notFoundHandler } from '@ryh/http';
+import {
+  cors,
+  createBaseApp,
+  errorHandler,
+  healthRouter,
+  notFoundHandler,
+  requireGatewaySecret,
+} from '@ryh/http';
 import type { Logger } from '@ryh/logger';
 import type { IdentitySchema } from './db/schema';
 import { accountRouter } from './modules/account/account.routes';
@@ -35,6 +42,8 @@ export interface AppSettings {
   corsOrigins: readonly string[];
   /** Kong adds the CORS headers, so identity must not (default false: identity adds them). */
   corsViaGateway?: boolean;
+  /** When set, only requests carrying Kong's X-Gateway-Secret are served (health checks excepted). */
+  gatewaySecret?: string | undefined;
   cookies: CookieSettings;
   exposeSecretsInLogs: boolean;
   /** Client IDs per provider. A provider with no IDs is switched off. */
@@ -98,6 +107,10 @@ export function createApp({
 
   const app = createBaseApp({ logger });
   if (!settings.corsViaGateway) app.use(cors({ allowedOrigins: settings.corsOrigins }));
+
+  if (settings.gatewaySecret) {
+    app.use(requireGatewaySecret({ secret: settings.gatewaySecret, exemptPaths: ['/health'] }));
+  }
 
   app.use(healthRouter({ database: () => database.ping() }));
   app.use(keysRouter(signer));

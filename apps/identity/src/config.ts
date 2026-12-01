@@ -68,6 +68,17 @@ export const identityEnvSchema = baseEnvSchema
      */
     CORS_VIA_GATEWAY: flag(false),
 
+    /**
+     * Shared secret Kong adds to every request (X-Gateway-Secret). When set, identity refuses
+     * requests without it, except its health checks. Empty = off (e.g. tests, no Kong).
+     */
+
+    GATEWAY_SECRET: z
+      .string()
+      .optional()
+      .transform((value) => value || undefined)
+      .pipe(z.string().min(32).optional()),
+
     /** Refresh cookie: HTTPS only. Set false only for plain-http local development. */
     REFRESH_COOKIE_SECURE: flag(true),
     /** lax when frontend and API share a site; none when they are on different sites. */

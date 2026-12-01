@@ -4,6 +4,7 @@
 #
 # Dev setup on Render's free plan:
 #   - Free web services can't receive private network traffic, so Kong calls identity's public URL.
+#     identity only serves requests carrying Kong's GATEWAY_SECRET (health checks excepted).
 #   - Free services have no pre-deploy step, so identity runs its migrations when it starts.
 #   - The free database expires after 30 days and has no backups: dev data only.
 
@@ -13,6 +14,10 @@ envVarGroups:
       # Browser origins allowed to call the API (comma-separated). Add the frontend's URL here.
       - key: CORS_ORIGINS
         value: http://localhost:3000
+      # Shared by Kong and identity: Kong sends it, identity refuses requests without it.
+      # Generated once by Render (a base64 256-bit value); never stored in the repo.
+      - key: GATEWAY_SECRET
+        generateValue: true
 
 databases:
   - name: ryh-postgres
