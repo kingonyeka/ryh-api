@@ -22,6 +22,7 @@ describe('loadIdentityConfig', () => {
     expect(config.REFRESH_COOKIE_SAMESITE).toBe('lax');
     expect(config.DEV_LOG_AUTH_SECRETS).toBe(false);
     expect(config.CORS_VIA_GATEWAY).toBe(false);
+    expect(config.MIGRATE_ON_START).toBe(false);
     expect(config.GOOGLE_CLIENT_IDS).toEqual([]);
     expect(config.APPLE_CLIENT_IDS).toEqual([]);
   });
