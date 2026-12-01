@@ -13,7 +13,7 @@ envVarGroups:
     envVars:
       # Browser origins allowed to call the API (comma-separated). Add the frontend's URL here.
       - key: CORS_ORIGINS
-        value: http://localhost:3000
+        value: http://localhost:3000,https://ryh-client.onrender.com
       # Shared by Kong and identity: Kong sends it, identity refuses requests without it.
       # Generated once by Render (a base64 256-bit value); never stored in the repo.
       - key: GATEWAY_SECRET
@@ -86,7 +86,7 @@ services:
         generateValue: true
       # Where email links point. Change to the frontend's URL once it is deployed.
       - key: APP_URL
-        value: http://localhost:3000
+        value: https://ryh-client.onrender.com
       - fromGroup: ryh-shared
       - key: CORS_VIA_GATEWAY
         value: 'true'
