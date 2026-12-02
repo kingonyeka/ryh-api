@@ -60,6 +60,55 @@ importers:
         specifier: ^8.74.0
         version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
 
+  apps/comms:
+    dependencies:
+      '@ryh/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@ryh/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@ryh/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@ryh/events':
+        specifier: workspace:*
+        version: link:../../packages/events
+      '@ryh/http':
+        specifier: workspace:*
+        version: link:../../packages/http
+      '@ryh/logger':
+        specifier: workspace:*
+        version: link:../../packages/logger
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      express:
+        specifier: ^5.3.0
+        version: 5.3.0
+      nodemailer:
+        specifier: ^8.0.11
+        version: 8.0.11
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ryh/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
+      drizzle-kit:
+        specifier: ^0.31.11
+        version: 0.31.11
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/identity:
     dependencies:
       '@aws-sdk/client-s3':
@@ -77,6 +126,9 @@ importers:
       '@ryh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ryh/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@ryh/http':
         specifier: workspace:*
         version: link:../../packages/http
@@ -204,6 +256,25 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
+  packages/events:
+    dependencies:
+      '@ryh/logger':
+        specifier: workspace:*
+        version: link:../logger
+      amqplib:
+        specifier: ^2.4.3
+        version: 2.4.3
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@ryh/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
@@ -1702,6 +1773,9 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
+  '@types/nodemailer@8.0.2':
+    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
+
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -1932,6 +2006,10 @@ packages:
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
+
+  amqplib@2.4.3:
+    resolution: {integrity: sha512-WWdpwphKYa2UxVYXqN1QjBdgs5j7pcGPmmLqz+wcvyRdp7bsM+SWP17wMFvYepziVseGLutYsvlV7tnjg/9W0Q==}
+    engines: {node: '>=18'}
 
   ansi-escapes@4.3.2:
     resolution: {integrity: sha512-gKXj5ALrKWQLsYG9jlTRmR/xKluxHV+Z9QEwNIgCfM1/uwPMCuzVVnh5mwTd+OuBZcwSIMbqssNWRm1lE51QaQ==}
@@ -3098,6 +3176,10 @@ packages:
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
     engines: {node: '>=18'}
+
+  nodemailer@8.0.11:
+    resolution: {integrity: sha512-nrO/pDAUKl+wXX+lx16tDLbnm0fW6sK/x8mgohaCpg+CdCEl482bD4tCuAZk2DyliruiNTIZxRCoWkDqJEnAiA==}
+    engines: {node: '>=6.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -5096,6 +5178,10 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
+  '@types/nodemailer@8.0.2':
+    dependencies:
+      '@types/node': 22.20.7
+
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 22.20.7
@@ -5319,6 +5405,8 @@ snapshots:
       fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
+
+  amqplib@2.4.3: {}
 
   ansi-escapes@4.3.2:
     dependencies:
@@ -6627,6 +6715,8 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-releases@2.0.66: {}
+
+  nodemailer@8.0.11: {}
 
   normalize-path@3.0.0: {}
 

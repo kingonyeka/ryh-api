@@ -112,7 +112,7 @@ async function main() {
 
   // identity refuses requests that skip Kong (only when GATEWAY_SECRET is set)
   if (IDENTITY_DIRECT) {
-    const direct = await fetch(`${IDENTITY_DIRECT}/.well-known/jwks.json`);
+    const direct = await fetch(`${IDENTITY_DIRECT}/v1/account/me`);
     const body = (await direct.json().catch(() => ({}))) as { code?: string };
     check(
       'Calling identity directly (skipping Kong) is refused',

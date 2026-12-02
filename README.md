@@ -29,20 +29,20 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                               | Status                                                               |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
-| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
-| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `testing`               |
-| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
-| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications       |
-| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                        |
-| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
-| comms (Twilio)                     | ⏳ Planned — until then, codes and links are printed in the logs     |
-| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
-| care, commerce, learning, platform | ⏳ Planned                                                           |
-| Render staging                     | ✅ Live: identity + Kong on Render's free plan                       |
-| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
+| Part                               | Status                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest      |
+| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)          |
+| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`       |
+| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple       |
+| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications         |
+| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                          |
+| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits         |
+| **comms**                          | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries (local) |
+| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next   |
+| care, commerce, learning, platform | ⏳ Planned                                                             |
+| Render staging                     | ✅ Live: identity + Kong on Render's free plan                         |
+| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                      |
 
 ---
 
@@ -116,7 +116,7 @@ The main ideas:
 | **care**     | 3002 | Consultations, medical intake, clinicians, schedules, care plans                              |
 | **commerce** | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
 | **learning** | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
-| **comms**    | 3005 | Every email and SMS (Twilio), templates, notification preferences, delivery logs              |
+| **comms**    | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
 | **platform** | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
 | **video**    | 3007 | Standalone videos (3–6 free, premium to buy): catalog, access, playback, watch progress       |
 
@@ -193,28 +193,67 @@ sequenceDiagram
   R->>DB: read unsent outbox rows
   R->>MQ: publish identity.user.registered.v1
   R->>DB: mark as sent
-  MQ->>C: deliver
-  C->>C: send the welcome email (Twilio SendGrid)
+  MQ->>C: deliver (queue comms.events)
+  C->>C: already handled? settings, quiet hours → deliveries + inbox
+  C->>C: dispatcher sends the welcome email (SendGrid, or Mailpit locally)
 ```
 
 - **Transactional outbox.** The event is saved in the **same database transaction** as the
   change. This means there's never "account created but welcome email lost", or "email sent but
-  account rolled back". A relay publishes the saved rows to RabbitMQ afterwards.
-  _Today: identity writes the outbox rows. The relay and the comms consumer come with the comms
-  service._
+  account rolled back". A relay (`@ryh/events` → `OutboxRelay`, started by each service when
+  `RABBITMQ_URL` is set) publishes the saved rows to RabbitMQ afterwards.
+- **One exchange, one queue per consumer.** Events go to the `ryh.events` topic exchange with
+  the event type as routing key. comms reads `comms.events`. A failed event is retried every
+  30 seconds, 5 times, then parked in `comms.events.dead` (visible in the RabbitMQ UI).
 - **Event names** follow `<service>.<thing>.<what happened>.v<version>`, for example
   `identity.password.changed.v1`. The version lets a payload change without breaking consumers.
 - Consumers must be **idempotent**: an event may be delivered more than once.
 
 Identity's events so far:
 
-| Event                                     | Sent when                       | comms will send               |
-| ----------------------------------------- | ------------------------------- | ----------------------------- |
-| `identity.registration_code.requested.v1` | Sign-up step 1, or resend       | 6-digit code by SMS and email |
-| `identity.user.registered.v1`             | An account is created (any way) | Welcome email                 |
-| `identity.magic_link.requested.v1`        | "Email me a sign-in link"       | Sign-in link email            |
-| `identity.password_reset.requested.v1`    | "Forgot password"               | Reset link email              |
-| `identity.password.changed.v1`            | Password reset or changed       | "Your password was changed"   |
+| Event                                          | Sent when                        | comms sends                              |
+| ---------------------------------------------- | -------------------------------- | ---------------------------------------- |
+| `identity.registration_code.requested.v1`      | Sign-up step 1, or resend        | 6-digit code by SMS and email            |
+| `identity.user.registered.v1`                  | An account is created (any way)  | Welcome email + in-app                   |
+| `identity.magic_link.requested.v1`             | "Email me a sign-in link"        | Sign-in link email                       |
+| `identity.password_reset.requested.v1`         | "Forgot password"                | Reset link email                         |
+| `identity.password.changed.v1`                 | Password reset or changed        | "Your password was changed" + in-app     |
+| `identity.contact_change_code.requested.v1`    | Changing email or phone          | Code to the **new** email or number      |
+| `identity.contact.changed.v1`                  | Email or phone changed           | Alert to the old email + in-app          |
+| `identity.user.updated.v1`                     | Name, photo, time zone… changed  | (updates comms' copy of the contact)     |
+| `identity.notification_preferences.updated.v1` | Notifications tab saved or reset | (updates comms' copy of the preferences) |
+
+### How comms sends a notification
+
+```mermaid
+flowchart LR
+  EV[event from any service] --> IN[intake<br/>once per event ID]
+  IN --> CAT{catalog:<br/>who, category,<br/>what it says}
+  CAT --> PREF{member's<br/>Notifications tab}
+  PREF -- email/SMS --> DEL[(deliveries)]
+  PREF -- in-app --> BELL[(notifications<br/>the bell)]
+  DEL --> DIS[dispatcher<br/>quiet hours · retries]
+  DIS --> SG[SendGrid / Mailpit]
+  DIS --> TW[Twilio SMS / logs]
+```
+
+- **Account and security messages** (codes, links, password and contact changes) always go out
+  and are never held.
+- **Everything else has a category** (a row of the Notifications tab: visit reminders,
+  reports, payments…). The member's choices decide email, SMS and in-app; "Required" rows
+  always email. During quiet hours texts wait until the morning (in the member's time zone);
+  visit reminders still come through.
+- **Retries:** 30 s, 1 min, 2 min, 4 min, then `failed`. Codes and links are erased from the
+  database once a message is sent.
+
+### Adding a notification (when building any service)
+
+1. Publish an event from the service, through its outbox, e.g. `care.consultation.confirmed.v1`
+   with a `userId` (comms already knows the member's email, phone and time zone).
+2. In `apps/comms/src/catalog/`, add a definition: the event type, its category, who receives
+   it, and the email / SMS / in-app text (see `identity.ts`).
+3. Register the list in `apps/comms/src/catalog/index.ts`. comms already listens to
+   `identity.#`, `care.#`, `commerce.#`, `learning.#`, `video.#` and `platform.#`.
 
 ### 3. Service → service (HTTP, synchronous, rare)
 
@@ -359,14 +398,16 @@ ryh-api/
 ├── apps/
 │   ├── gateway/             Kong: kong.template.yml (routes, plugins), Dockerfile
 │   ├── identity/            the identity service
+│   ├── comms/               the comms service (email, SMS, in-app notifications)
 │   ├── video/               the video service (free and premium videos)
-│   └── care/, commerce/, comms/, learning/, platform/   planned services (empty for now)
+│   └── care/, commerce/, learning/, platform/   planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
 │   ├── http/     @ryh/http     Express base app, errors (RFC 9457), validation, CORS, health
 │   ├── auth/     @ryh/auth     ES256 signing (identity only), verification, JWKS, middleware
 │   ├── db/       @ryh/db       Drizzle + pg connection, migrations, error helpers
+│   ├── events/   @ryh/events   RabbitMQ publish/consume, outbox relay, notification categories
 │   └── testing/  @ryh/testing  test keys and a silent logger
 ├── infra/
 │   ├── docker-compose.yml   Postgres, Redis, RabbitMQ, Mailpit, MinIO for local development
@@ -429,9 +470,16 @@ whole path (CORS, request IDs, sign-up → log-in → refresh → log-out throug
 pnpm --filter @ryh/identity smoke:gateway
 ```
 
-> Until the comms service exists, sign-up codes and email links are printed in the identity
-> terminal (`DEV_LOG_AUTH_SECRETS=true`, local only; the service refuses to start with it in
-> production).
+To see the emails and texts, run comms in another terminal (once: create its tables):
+
+```powershell
+pnpm --filter @ryh/comms db:migrate
+pnpm --filter @ryh/comms dev
+```
+
+Emails land in Mailpit (<http://localhost:8025>); texts are printed in the comms terminal
+(`SMS_DRIVER=log`). Sign-up codes and links are also printed in the identity terminal
+(`DEV_LOG_AUTH_SECRETS=true`, local only; identity refuses to start with it in production).
 
 ### Adding the video database (machines set up before the video service)
 
@@ -473,6 +521,9 @@ pnpm gateway:reload
 | `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins |
 | `pnpm gateway:logs`                          | Follow Kong's logs                               |
 | `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong               |
+| `pnpm --filter @ryh/comms dev`               | Run comms with auto-reload (port 3005)           |
+| `pnpm --filter @ryh/comms test`              | Comms' tests (needs `infra:up`)                  |
+| `pnpm --filter @ryh/comms db:migrate`        | Apply comms' migrations locally                  |
 | `pnpm --filter @ryh/video dev`               | Run video with auto-reload (port 3007)           |
 | `pnpm --filter @ryh/video test`              | Video's tests (needs `infra:up`)                 |
 | `pnpm --filter @ryh/video db:generate`       | Video migration after changing its schema        |
@@ -572,8 +623,10 @@ and `IDENTITY_URL` in `render.yaml` to match.
 - Services sleep after 15 minutes without traffic; the next request takes about a minute.
 - identity has a public URL (free services can't receive private traffic), but it only serves
   requests carrying Kong's `GATEWAY_SECRET` (generated by Render in the `ryh-shared` group).
-- Sign-up codes and links are printed in identity's Render logs (`DEV_LOG_AUTH_SECRETS=true`)
-  until the comms service exists. **Before real users:** `NODE_ENV=production`,
+- **comms isn't on staging yet.** It needs a RabbitMQ that Render can reach (Render has no
+  managed RabbitMQ) and its own database. Until then identity runs without `RABBITMQ_URL`, its
+  events wait in the outbox, and sign-up codes and links are printed in identity's Render logs
+  (`DEV_LOG_AUTH_SECRETS=true`). **Before real users:** `NODE_ENV=production`,
   `DEV_LOG_AUTH_SECRETS=false`, paid plans, `preDeployCommand` for migrations and identity as a
   private service.
 - `REFRESH_COOKIE_SAMESITE=none` because the frontend and API are on different sites; Safari

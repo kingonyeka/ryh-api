@@ -23,6 +23,7 @@
     "@ryh/auth": "workspace:*",
     "@ryh/config": "workspace:*",
     "@ryh/db": "workspace:*",
+    "@ryh/events": "workspace:*",
     "@ryh/http": "workspace:*",
     "@ryh/logger": "workspace:*",
     "cloudinary": "^2.11.0",

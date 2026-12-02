@@ -1,4 +1,5 @@
 import { runMigrations } from '@ryh/db';
+import { connectEventBus, OutboxRelay } from '@ryh/events';
 import { startServer } from '@ryh/http';
 import { createApp } from './app';
 import { loadIdentityConfig } from './config';
@@ -23,17 +24,31 @@ async function main() {
   await storage.prepare?.();
   logger.info({ storage: storage.driver }, 'Profile photo storage ready');
 
+  // Publishes saved events to RabbitMQ, for the comms service (emails, texts, in-app).
+  const bus = config.RABBITMQ_URL
+    ? await connectEventBus({ url: config.RABBITMQ_URL, logger })
+    : undefined;
+  const relay = bus && new OutboxRelay({ pool: database.pool, bus, logger, source: 'identity' });
+  relay?.start();
+  if (!bus) logger.warn('RABBITMQ_URL is not set: events stay in the outbox until it is');
+
   const app = createApp({ logger, database, signer, verifier, storage, settings });
 
   startServer({
     app,
     port: config.PORT,
     logger,
-    onShutdown: () => database.close(),
+    onShutdown: async () => {
+      await relay?.stop();
+      await bus?.close();
+      await database.close();
+    },
   });
 }
 
 main().catch((err: unknown) => {
-  process.stderr.write(`identity failed to start: ${String(err)}\n`);
+  // Connection errors arrive as an AggregateError (one error per address tried): show them all.
+  const details = err instanceof AggregateError ? ` (${err.errors.map(String).join('; ')})` : '';
+  process.stderr.write(`identity failed to start: ${String(err)}${details}\n`);
   process.exit(1);
 });
