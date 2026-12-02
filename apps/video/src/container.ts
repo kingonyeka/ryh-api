@@ -1,0 +1,42 @@
+import { createTokenVerifier, remoteJwks, type TokenVerifier } from '@ryh/auth';
+import { createDatabase, type Database } from '@ryh/db';
+import { createLogger, type Logger } from '@ryh/logger';
+import type { AppSettings } from './app';
+import type { VideoConfig } from './config';
+import { schema, type VideoSchema } from './db/schema';
+
+export interface Container {
+  config: VideoConfig;
+  logger: Logger;
+  database: Database<VideoSchema>;
+  verifier: TokenVerifier;
+  settings: AppSettings;
+}
+
+/** Creates every long-lived object once, at startup, and wires them together. */
+export function createContainer(config: VideoConfig): Container {
+  const logger = createLogger({ service: 'video', level: config.LOG_LEVEL });
+
+  const database = createDatabase({
+    url: config.VIDEO_DATABASE_URL,
+    ssl: config.VIDEO_DATABASE_SSL,
+    schema,
+    logger,
+    applicationName: 'video',
+  });
+
+  // Tokens are checked locally with identity's public keys (fetched once, then cached).
+  const verifier = createTokenVerifier({
+    issuer: config.JWT_ISSUER,
+    audience: config.JWT_AUDIENCE,
+    keys: remoteJwks({ url: config.IDENTITY_JWKS_URL }),
+  });
+
+  const settings: AppSettings = {
+    corsOrigins: config.CORS_ORIGINS,
+    corsViaGateway: config.CORS_VIA_GATEWAY,
+    gatewaySecret: config.GATEWAY_SECRET,
+  };
+
+  return { config, logger, database, verifier, settings };
+}

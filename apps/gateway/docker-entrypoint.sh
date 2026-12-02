@@ -5,6 +5,9 @@ set -eu
 : "${IDENTITY_URL:?IDENTITY_URL is required, e.g. http://host.docker.internal:3001}"
 : "${CORS_ORIGINS:?CORS_ORIGINS is required, e.g. http://localhost:3000}"
 : "${GATEWAY_SECRET:?GATEWAY_SECRET is required (the shared secret Kong sends to services)}"
+# Services that aren't deployed everywhere yet get an address that never answers, so Kong still
+# starts; their routes reply 502/503 until the real URL is set.
+: "${VIDEO_URL:=http://video.invalid}"
 
 # The secret is placed inside the config as-is, so only allow safe characters (base64/base64url).
 case "$GATEWAY_SECRET" in
@@ -18,6 +21,7 @@ fi
 origins=$(printf '%s' "$CORS_ORIGINS" | tr -d " '" | sed "s/,/', '/g")
 
 sed -e "s|\${IDENTITY_URL}|${IDENTITY_URL}|g" \
+  -e "s|\${VIDEO_URL}|${VIDEO_URL}|g" \
   -e "s|\${CORS_ORIGINS}|${origins}|g" \
   -e "s|\${GATEWAY_SECRET}|${GATEWAY_SECRET}|g" \
   /kong/kong.template.yml > /tmp/kong.yml

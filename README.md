@@ -3,7 +3,7 @@
 The backend for **Reclaim Your Health (RYH)**: medical weight-loss consultations, a 12-week
 course, a shop, and the staff admin that runs it all.
 
-It is **six Express microservices** behind a **Kong API gateway**, in one TypeScript monorepo.
+It is **seven Express microservices** behind a **Kong API gateway**, in one TypeScript monorepo.
 The client web app and the admin web app are separate frontends that only ever talk to Kong.
 
 > **Frontend developers:** start with [`docs/api-reference.md`](docs/api-reference.md). It lists
@@ -15,7 +15,7 @@ The client web app and the admin web app are separate frontends that only ever t
 
 1. [Status](#status)
 2. [Architecture](#architecture)
-3. [The six services](#the-six-services)
+3. [The seven services](#the-seven-services)
 4. [How the services communicate](#how-the-services-communicate)
 5. [Major flows, step by step](#major-flows-step-by-step)
 6. [Repository layout](#repository-layout)
@@ -29,19 +29,20 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                               | Status                                                            |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest |
-| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)     |
-| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `testing`            |
-| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple  |
-| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications    |
-| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                     |
-| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits    |
-| comms (Twilio)                     | ⏳ Planned — until then, codes and links are printed in the logs  |
-| care, commerce, learning, platform | ⏳ Planned                                                        |
-| Render staging                     | ✅ Live: identity + Kong on Render's free plan                    |
-| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                 |
+| Part                               | Status                                                               |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
+| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
+| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `testing`               |
+| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
+| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications       |
+| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                        |
+| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
+| comms (Twilio)                     | ⏳ Planned — until then, codes and links are printed in the logs     |
+| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
+| care, commerce, learning, platform | ⏳ Planned                                                           |
+| Render staging                     | ✅ Live: identity + Kong on Render's free plan                       |
+| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
 
 ---
 
@@ -65,6 +66,7 @@ flowchart LR
   KONG --> LRN[learning :3004]
   KONG --> CMS[comms :3005]
   KONG --> PLT[platform :3006]
+  KONG --> VID[video :3007]
 
   ID --- IDDB[(identity DB)]
   CARE --- CAREDB[(care DB)]
@@ -72,6 +74,7 @@ flowchart LR
   LRN --- LRNDB[(learning DB)]
   CMS --- CMSDB[(comms DB)]
   PLT --- PLTDB[(platform DB)]
+  VID --- VIDDB[(video DB)]
 
   ID -. events .-> MQ{{RabbitMQ}}
   CARE -. events .-> MQ
@@ -80,15 +83,18 @@ flowchart LR
   MQ -. events .-> CMS
   MQ -. events .-> CARE
   MQ -. events .-> LRN
+  MQ -. events .-> VID
+  VID -. events .-> MQ
 
   CMS --> TW[Twilio<br/>SendGrid email · SMS]
   ID -. verify ID tokens .-> GA[Google / Apple]
+  VID --> VP[Video provider<br/>upload · encoding · signed playback]
 ```
 
 The main ideas:
 
 - **One way in.** Browsers only call Kong. Kong forwards `/v1/auth/*` and `/v1/account/*` to
-  identity, `/v1/consultations/*` to care, and so on. Services are never exposed directly.
+  identity, `/v1/consultations/*` to care, `/v1/videos/*` to video, and so on. Services are never exposed directly.
 - **One database per service.** Each service has its own Postgres database and its own login.
   A service never reads another service's tables. If it needs another service's data, it asks
   that service over HTTP or keeps its own copy, updated from events.
@@ -102,16 +108,22 @@ The main ideas:
 
 ---
 
-## The six services
+## The seven services
 
 | Service      | Port | Owns                                                                                          |
 | ------------ | ---- | --------------------------------------------------------------------------------------------- |
 | **identity** | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
 | **care**     | 3002 | Consultations, medical intake, clinicians, schedules, care plans                              |
 | **commerce** | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
-| **learning** | 3004 | The 12-week course: modules, lessons, enrolments, progress                                    |
+| **learning** | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**    | 3005 | Every email and SMS (Twilio), templates, notification preferences, delivery logs              |
 | **platform** | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
+| **video**    | 3007 | Standalone videos (3–6 free, premium to buy): catalog, access, playback, watch progress       |
+
+**video vs learning vs commerce.** The 12-week program lives in learning. The standalone free
+and premium videos live in video. Prices and payments live in commerce: a premium video is sold
+as a commerce product pointing at the video's ID, and commerce's `commerce.order.paid.v1` event
+tells video to grant access. Video never takes money; commerce never decides who can watch.
 
 Each service has the same shape:
 
@@ -309,6 +321,30 @@ sequenceDiagram
 _This is the planned design. The payment provider hasn't been chosen yet and will be confirmed
 before anything is built._
 
+### ⏳ Buy and watch a premium video
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant V as video
+  participant CO as commerce
+  participant MQ as RabbitMQ
+  participant P as Video provider
+  B->>V: GET /v1/videos (free / owned / locked per video)
+  B->>CO: POST /v1/checkout {productId}
+  Note over CO: payment provider confirms (webhook)
+  CO-->>MQ: commerce.order.paid.v1 {items: [{productType: "video", referenceId}]}
+  MQ->>V: grant access (video_entitlements, idempotent)
+  V-->>MQ: video.access.granted.v1 (comms: "Your video is ready")
+  B->>V: POST /v1/videos/:id/playback
+  V->>P: signed, short-lived playback token
+  V-->>B: playback URL
+  B->>V: PUT /v1/videos/:id/progress (every ~15 s)
+```
+
+A refund (`commerce.order.refunded.v1`) revokes access. The video provider (Mux or Cloudflare
+Stream) will be confirmed before playback is built. Details: [`apps/video/README.md`](apps/video/README.md).
+
 ### ⏳ Staff (admin) access
 
 Staff log in through identity too. Their tokens have `typ: "staff"` and the permissions from
@@ -322,7 +358,9 @@ their roles. Each service protects its `/v1/admin/*` routes with `requirePermiss
 ryh-api/
 ├── apps/
 │   ├── gateway/             Kong: kong.template.yml (routes, plugins), Dockerfile
-│   └── identity/            the identity service (more services land here)
+│   ├── identity/            the identity service
+│   ├── video/               the video service (free and premium videos)
+│   └── care/, commerce/, comms/, learning/, platform/   planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
@@ -332,7 +370,7 @@ ryh-api/
 │   └── testing/  @ryh/testing  test keys and a silent logger
 ├── infra/
 │   ├── docker-compose.yml   Postgres, Redis, RabbitMQ, Mailpit, MinIO for local development
-│   └── postgres/init.sql    one database + one login per service
+│   └── postgres/init.sql    one database + one login per service (7)
 ├── docs/
 │   └── api-reference.md     every endpoint, for the frontend
 ├── .env.example             every variable, with safe local defaults
@@ -375,6 +413,10 @@ pnpm --filter @ryh/identity db:migrate
 
 # 6. Run it
 pnpm --filter @ryh/identity dev
+
+# 7. (Video work) create video's tables and run it in a second terminal
+pnpm --filter @ryh/video db:migrate
+pnpm --filter @ryh/video dev
 ```
 
 Then check it: <http://localhost:3001/health/ready> should answer
@@ -390,6 +432,18 @@ pnpm --filter @ryh/identity smoke:gateway
 > Until the comms service exists, sign-up codes and email links are printed in the identity
 > terminal (`DEV_LOG_AUTH_SECRETS=true`, local only; the service refuses to start with it in
 > production).
+
+### Adding the video database (machines set up before the video service)
+
+`infra/postgres/init.sql` only runs when Postgres starts with an empty volume. If your Postgres
+already existed, create video's database once:
+
+```powershell
+docker compose -f infra/docker-compose.yml exec postgres psql -U ryh_admin -d postgres -c "CREATE ROLE video_svc LOGIN PASSWORD 'video_dev'" -c "CREATE DATABASE video OWNER video_svc" -c "REVOKE CONNECT ON DATABASE video FROM PUBLIC"
+pnpm gateway:reload
+```
+
+(Or `pnpm infra:reset` then `pnpm infra:up`, which deletes all local data.)
 
 ### Local tools
 
@@ -419,6 +473,10 @@ pnpm --filter @ryh/identity smoke:gateway
 | `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins |
 | `pnpm gateway:logs`                          | Follow Kong's logs                               |
 | `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong               |
+| `pnpm --filter @ryh/video dev`               | Run video with auto-reload (port 3007)           |
+| `pnpm --filter @ryh/video test`              | Video's tests (needs `infra:up`)                 |
+| `pnpm --filter @ryh/video db:generate`       | Video migration after changing its schema        |
+| `pnpm --filter @ryh/video db:migrate`        | Apply video's migrations locally                 |
 
 Build the identity image (from the repo root):
 
@@ -434,8 +492,8 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
   straight to `main`; every change goes through a PR.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org), checked by
   commitlint, e.g. `feat(identity): google and apple sign-in`. Scopes: `identity`, `care`,
-  `commerce`, `learning`, `comms`, `platform`, `shared`, `gateway`, `infra`, `ci`, `docs`,
-  `deps`, `repo`. Use several `-m` parts, each line under 100 characters.
+  `commerce`, `learning`, `comms`, `platform`, `video`, `shared`, `gateway`, `infra`, `ci`,
+  `docs`, `deps`, `repo`. Use several `-m` parts, each line under 100 characters.
 - **Errors:** always RFC 9457 problem details with a stable `code`. The frontend branches on
   `code`, never on the message text.
 - **Validation:** every request body is parsed with Zod (`parse(schema, req.body)`) before use.
@@ -500,6 +558,11 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
    Render. On an existing Blueprint, add new `sync: false` values in the service's
    **Environment** tab before merging.
 4. Click **Apply**. Check `https://ryh-gateway.onrender.com/health`.
+
+**video isn't deployed yet.** Until it is, Kong's `VIDEO_URL` defaults to
+`http://video.invalid`, so `/v1/videos` answers `502` on staging. To deploy it: add an
+`ryh-video` web service and a `video` database to `render.yaml` (same shape as identity), then
+set `VIDEO_URL` on `ryh-gateway` to its URL.
 
 If Render gives a service a different URL (because the name was taken), update `JWT_ISSUER`
 and `IDENTITY_URL` in `render.yaml` to match.

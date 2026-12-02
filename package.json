@@ -2,7 +2,7 @@
   "name": "ryh-api",
   "version": "0.0.0",
   "private": true,
-  "description": "Reclaim Your Health API: six Express microservices behind a Kong API gateway",
+  "description": "Reclaim Your Health API: seven Express microservices behind a Kong API gateway",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22"
