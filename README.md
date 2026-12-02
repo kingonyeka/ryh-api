@@ -29,20 +29,20 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                               | Status                                                                 |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest      |
-| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)          |
-| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`       |
-| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple       |
-| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications         |
-| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                          |
-| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits         |
-| **comms**                          | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries (local) |
-| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next   |
-| care, commerce, learning, platform | ⏳ Planned                                                             |
-| Render staging                     | ✅ Live: identity, comms and Kong on Render's free plan                |
-| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                      |
+| Part                               | Status                                                               |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
+| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
+| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`     |
+| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
+| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications       |
+| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                        |
+| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
+| **comms**                          | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries       |
+| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
+| care, commerce, learning, platform | ⏳ Planned                                                           |
+| Render staging                     | ✅ Live: identity, comms, Kong; real emails via Resend, SMS in logs  |
+| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
 
 ---
 
@@ -413,7 +413,9 @@ ryh-api/
 │   ├── docker-compose.yml   Postgres, Redis, RabbitMQ, Mailpit, MinIO for local development
 │   └── postgres/init.sql    one database + one login per service (7)
 ├── docs/
-│   └── api-reference.md     every endpoint, for the frontend
+│   ├── api-reference.md     every endpoint, for the frontend
+│   └── testing-with-curl.md every flow as curl commands (no Postman)
+├── scripts/e2e/             one end-to-end test script per flow (run-all.sh runs them all)
 ├── .env.example             every variable, with safe local defaults
 └── turbo.json, pnpm-workspace.yaml, tsconfig.base.json, eslint.config.mjs, …
 ```
@@ -507,27 +509,28 @@ pnpm gateway:reload
 
 ## Everyday commands
 
-| Command                                      | What it does                                     |
-| -------------------------------------------- | ------------------------------------------------ |
-| `pnpm infra:up` / `infra:down`               | Start / stop local infrastructure                |
-| `pnpm infra:reset`                           | Stop **and delete** all local data (fresh start) |
-| `pnpm --filter @ryh/identity dev`            | Run identity with auto-reload                    |
-| `pnpm --filter @ryh/identity test`           | Identity's tests (needs `infra:up`)              |
-| `pnpm --filter @ryh/identity db:generate`    | Create a migration after changing `db/schema.ts` |
-| `pnpm --filter @ryh/identity db:migrate`     | Apply migrations locally                         |
-| `pnpm build` / `lint` / `typecheck` / `test` | Run across every package (Turborepo, cached)     |
-| `pnpm format` / `format:check`               | Prettier                                         |
-| `pnpm gateway:check`                         | Kong validates `apps/gateway/kong.template.yml`  |
-| `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins |
-| `pnpm gateway:logs`                          | Follow Kong's logs                               |
-| `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong               |
-| `pnpm --filter @ryh/comms dev`               | Run comms with auto-reload (port 3005)           |
-| `pnpm --filter @ryh/comms test`              | Comms' tests (needs `infra:up`)                  |
-| `pnpm --filter @ryh/comms db:migrate`        | Apply comms' migrations locally                  |
-| `pnpm --filter @ryh/video dev`               | Run video with auto-reload (port 3007)           |
-| `pnpm --filter @ryh/video test`              | Video's tests (needs `infra:up`)                 |
-| `pnpm --filter @ryh/video db:generate`       | Video migration after changing its schema        |
-| `pnpm --filter @ryh/video db:migrate`        | Apply video's migrations locally                 |
+| Command                                      | What it does                                            |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `pnpm infra:up` / `infra:down`               | Start / stop local infrastructure                       |
+| `pnpm infra:reset`                           | Stop **and delete** all local data (fresh start)        |
+| `pnpm --filter @ryh/identity dev`            | Run identity with auto-reload                           |
+| `pnpm --filter @ryh/identity test`           | Identity's tests (needs `infra:up`)                     |
+| `pnpm --filter @ryh/identity db:generate`    | Create a migration after changing `db/schema.ts`        |
+| `pnpm --filter @ryh/identity db:migrate`     | Apply migrations locally                                |
+| `pnpm build` / `lint` / `typecheck` / `test` | Run across every package (Turborepo, cached)            |
+| `pnpm format` / `format:check`               | Prettier                                                |
+| `pnpm gateway:check`                         | Kong validates `apps/gateway/kong.template.yml`         |
+| `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins        |
+| `pnpm gateway:logs`                          | Follow Kong's logs                                      |
+| `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong                      |
+| `bash scripts/e2e/run-all.sh` (Git Bash)     | Every flow end to end (see `docs/testing-with-curl.md`) |
+| `pnpm --filter @ryh/comms dev`               | Run comms with auto-reload (port 3005)                  |
+| `pnpm --filter @ryh/comms test`              | Comms' tests (needs `infra:up`)                         |
+| `pnpm --filter @ryh/comms db:migrate`        | Apply comms' migrations locally                         |
+| `pnpm --filter @ryh/video dev`               | Run video with auto-reload (port 3007)                  |
+| `pnpm --filter @ryh/video test`              | Video's tests (needs `infra:up`)                        |
+| `pnpm --filter @ryh/video db:generate`       | Video migration after changing its schema               |
+| `pnpm --filter @ryh/video db:migrate`        | Apply video's migrations locally                        |
 
 Build the identity image (from the repo root):
 
@@ -608,8 +611,8 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
 3. Render asks for the values marked `sync: false`: `JWT_SIGNING_KEY_ID`,
    `JWT_SIGNING_KEY_BASE64` (from step 1), `GOOGLE_CLIENT_IDS`, `CLOUDINARY_URL`
    (Cloudinary → API Keys → API environment variable), `RABBITMQ_URL` (CloudAMQP → your
-   instance → AMQP URL; the same value on identity and comms) and `TWILIO_ACCOUNT_SID`,
-   `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` (Twilio console). `TOKEN_HASH_SECRET` is generated by
+   instance → AMQP URL; the same value on identity and comms) and `RESEND_API_KEY` (Resend →
+   API Keys, Sending access). `TOKEN_HASH_SECRET` is generated by
    Render. On an existing Blueprint, add new `sync: false` values in the service's
    **Environment** tab before merging.
 4. Click **Apply**. Check `https://ryh-gateway.onrender.com/health`.
