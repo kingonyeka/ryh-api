@@ -53,21 +53,21 @@ bash scripts/e2e/02-login.sh           # one flow
 bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 ```
 
-| Script                           | Flow                                                           |
-| -------------------------------- | -------------------------------------------------------------- |
-| `00-health.sh`                   | Kong and every service answer                                  |
-| `01-signup.sh`                   | 3-step sign-up, with every mistake a member can make           |
-| `02-login.sh`                    | Password log-in, and the 15-minute lockout                     |
-| `03-sessions.sh`                 | Tokens, refresh, stolen-cookie detection, CSRF, two devices    |
-| `04-magic-link.sh`               | Passwordless sign-in link                                      |
-| `05-forgot-password.sh`          | Forgot password → reset link → new password                    |
-| `06-profile.sh`                  | Name, time zone, address, emergency contact, photo             |
-| `07-notification-preferences.sh` | The Notifications tab                                          |
-| `08-contact-change.sh`           | Change email and mobile number                                 |
-| `09-password-change.sh`          | Change password                                                |
-| `10-notifications.sh`            | The bell (comms)                                               |
-| `11-videos.sh`                   | Video catalog                                                  |
-| `12-gateway.sh`                  | CORS, request IDs, rate limits, body limit, direct calls       |
+| Script                           | Flow                                                        |
+| -------------------------------- | ----------------------------------------------------------- |
+| `00-health.sh`                   | Kong and every service answer                               |
+| `01-signup.sh`                   | 3-step sign-up, with every mistake a member can make        |
+| `02-login.sh`                    | Password log-in, and the 15-minute lockout                  |
+| `03-sessions.sh`                 | Tokens, refresh, stolen-cookie detection, CSRF, two devices |
+| `04-magic-link.sh`               | Passwordless sign-in link                                   |
+| `05-forgot-password.sh`          | Forgot password → reset link → new password                 |
+| `06-profile.sh`                  | Name, time zone, address, emergency contact, photo          |
+| `07-notification-preferences.sh` | The Notifications tab                                       |
+| `08-contact-change.sh`           | Change email and mobile number                              |
+| `09-password-change.sh`          | Change password                                             |
+| `10-notifications.sh`            | The bell (comms)                                            |
+| `11-videos.sh`                   | Video catalog                                               |
+| `12-gateway.sh`                  | CORS, request IDs, rate limits, body limit, direct calls    |
 
 They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
 codes and links from Mailpit by themselves, print every request as a curl command, and put the
