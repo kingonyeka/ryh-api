@@ -20,5 +20,8 @@ CREATE DATABASE comms OWNER comms_svc;
 CREATE ROLE platform_svc LOGIN PASSWORD 'platform_dev';
 CREATE DATABASE platform OWNER platform_svc;
 
+CREATE ROLE video_svc LOGIN PASSWORD 'video_dev';
+CREATE DATABASE video OWNER video_svc;
+
 -- Nobody but the owner may connect to each database.
-REVOKE CONNECT ON DATABASE identity, care, commerce, learning, comms, platform FROM PUBLIC;
+REVOKE CONNECT ON DATABASE identity, care, commerce, learning, comms, platform, video FROM PUBLIC;

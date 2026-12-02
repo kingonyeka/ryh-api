@@ -44,6 +44,16 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # Every service after identity gets its own database and login, like infra/postgres/init.sql.
+      - name: Create the other services' databases
+        env:
+          PGPASSWORD: identity_dev
+        run: |
+          psql -h localhost -U identity_svc -d identity -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE video_svc LOGIN PASSWORD 'video_dev'" \
+            -c "CREATE DATABASE video OWNER video_svc"
+
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck

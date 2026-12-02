@@ -91,6 +91,7 @@ services:
     environment:
       # identity runs on your machine (pnpm dev), not in Docker; this name reaches it.
       IDENTITY_URL: ${KONG_IDENTITY_URL:-http://host.docker.internal:3001}
+      VIDEO_URL: ${KONG_VIDEO_URL:-http://host.docker.internal:3007}
       # The same frontend origins identity allows (CORS_ORIGINS in .env).
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Sent to identity on every request; identity's GATEWAY_SECRET in .env must match.

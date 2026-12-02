@@ -763,6 +763,45 @@ previous values back.
 
 ---
 
+### Videos (video service, in progress)
+
+Free and premium standalone videos. Not the 12-week program (that comes from the learning
+service). Locally through Kong, and on staging once the video service is deployed.
+
+#### `GET /v1/videos` 🔓 (token optional)
+
+Published videos in catalog order. With `Authorization: Bearer`, premium videos the member
+owns show `access: "owned"`.
+
+```json
+{
+  "videos": [
+    {
+      "id": "6f1c…",
+      "slug": "metabolic-masterclass",
+      "title": "Metabolic Masterclass",
+      "description": "…",
+      "tier": "premium",
+      "durationSeconds": 1820,
+      "thumbnailUrl": "https://…",
+      "publishedAt": "2026-12-01T09:00:00.000Z",
+      "access": "locked"
+    }
+  ]
+}
+```
+
+`access`: `free` (free video), `owned` (bought or given), `locked` (premium, show "Buy").
+
+#### `GET /v1/videos/:slug` 🔓 (token optional)
+
+One video, same fields. `404 video_not_found` for unknown or unpublished videos.
+
+_Coming next: playback, "My videos", progress and "Continue watching", buying through
+commerce._
+
+---
+
 ### System
 
 | Endpoint                     | Purpose                                                                     |
@@ -823,6 +862,7 @@ All codes identity can return, in one list.
 | `current_password_invalid`       | 400    | Change password: current one wrong                       |
 | `password_unchanged`             | 400    | Change password: same as current                         |
 | `password_contains_email`        | 400    | Change password: contains email                          |
+| `video_not_found`                | 404    | Video doesn't exist or isn't published                   |
 
 ---
 

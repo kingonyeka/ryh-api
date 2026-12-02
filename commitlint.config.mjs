@@ -12,6 +12,7 @@ export default {
         'learning',
         'comms',
         'platform',
+        'video',
         'shared',
         'gateway',
         'infra',
