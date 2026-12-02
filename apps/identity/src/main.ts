@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { loadIdentityConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import { createWaker } from './shared/wake';
 
 async function main() {
   const config = loadIdentityConfig();
@@ -28,7 +29,10 @@ async function main() {
   const bus = config.RABBITMQ_URL
     ? await connectEventBus({ url: config.RABBITMQ_URL, logger })
     : undefined;
-  const relay = bus && new OutboxRelay({ pool: database.pool, bus, logger, source: 'identity' });
+  const wake = createWaker(config.WAKE_URLS, logger);
+  const relay =
+    bus &&
+    new OutboxRelay({ pool: database.pool, bus, logger, source: 'identity', onPublished: wake });
   relay?.start();
   if (!bus) logger.warn('RABBITMQ_URL is not set: events stay in the outbox until it is');
 

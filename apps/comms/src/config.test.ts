@@ -1,5 +1,5 @@
 import { loadCommsConfig } from './config';
-import { createContainer } from './container';
+import { commsDatabaseUrl, createContainer } from './container';
 
 const validEnv = {
   NODE_ENV: 'test',
@@ -34,6 +34,17 @@ describe('comms config', () => {
     expect(() => loadCommsConfig({ ...validEnv, RABBITMQ_URL: 'http://x' })).toThrow(
       /RABBITMQ_URL/,
     );
+  });
+
+  it('can point at another database on the same server', () => {
+    const config = loadCommsConfig({
+      ...validEnv,
+      COMMS_DATABASE_URL: 'postgres://u:p@db.internal:5432/identity',
+      COMMS_DATABASE_NAME: 'comms',
+      CREATE_DATABASE_IF_MISSING: 'true',
+    });
+    expect(commsDatabaseUrl(config)).toBe('postgres://u:p@db.internal:5432/comms');
+    expect(commsDatabaseUrl(loadCommsConfig(validEnv))).toBe(validEnv.COMMS_DATABASE_URL);
   });
 
   it('wires the container', async () => {

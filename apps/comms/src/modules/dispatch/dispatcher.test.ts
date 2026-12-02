@@ -78,7 +78,10 @@ describe('dispatcher', () => {
       content: { kind: 'email', subject: 'S', html: '<p>H</p>', text: 'H' },
     });
     dispatcher.start();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Wait until it has been sent (up to 5 s): slow machines need longer than fast ones.
+    for (let i = 0; i < 100 && (await reload(row.id)).status !== 'sent'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await dispatcher.stop();
     expect((await reload(row.id)).status).toBe('sent');
   });

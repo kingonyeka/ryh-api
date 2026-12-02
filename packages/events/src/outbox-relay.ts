@@ -13,6 +13,8 @@ export interface OutboxRelayOptions {
   table?: string;
   batchSize?: number;
   intervalMs?: number;
+  /** Called after a batch with at least one event was published (e.g. to wake the consumers). */
+  onPublished?: (count: number) => void;
 }
 
 interface OutboxRow {
@@ -78,6 +80,7 @@ export class OutboxRelay {
         }
       }
       await client.query('COMMIT');
+      if (published > 0) this.options.onPublished?.(published);
       return published;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
