@@ -179,18 +179,22 @@ describe('outbox relay', () => {
     await add('identity.one.v1');
     await add('identity.two.v1');
     const sent: EventEnvelope[] = [];
+    const batches: number[] = [];
     const relay = new OutboxRelay({
       pool,
       table,
       source: 'identity',
       logger: silentLogger(),
       bus: { publish: (value) => (sent.push(value), Promise.resolve()) },
+      onPublished: (count) => batches.push(count),
     });
 
     expect(await relay.publishBatch()).toBe(2);
+    expect(batches).toEqual([2]);
     expect(sent.map((value) => value.type)).toEqual(['identity.one.v1', 'identity.two.v1']);
     expect(sent[0]).toMatchObject({ source: 'identity', payload: { a: 1 } });
     expect(await relay.publishBatch()).toBe(0);
+    expect(batches).toEqual([2]); // not called for empty batches
   });
 
   it('stops at the first failure and counts the attempt', async () => {
@@ -222,7 +226,10 @@ describe('outbox relay', () => {
       bus: { publish: (value) => (sent.push(value.id), Promise.resolve()) },
     });
     relay.start();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Wait until it has published (up to 5 s): slow machines need longer than fast ones.
+    for (let i = 0; i < 100 && sent.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await relay.stop();
     expect(sent).toHaveLength(1);
 

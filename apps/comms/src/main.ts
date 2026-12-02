@@ -1,4 +1,4 @@
-import { runMigrations } from '@ryh/db';
+import { ensureDatabaseExists, runMigrations } from '@ryh/db';
 import { connectEventBus } from '@ryh/events';
 import { startServer } from '@ryh/http';
 import { createApp } from './app';
@@ -11,6 +11,15 @@ async function main() {
   const config = loadCommsConfig();
   const { logger, database, verifier, channels, intake, dispatcher, settings } =
     createContainer(config);
+
+  if (config.CREATE_DATABASE_IF_MISSING && config.COMMS_DATABASE_NAME) {
+    await ensureDatabaseExists({
+      adminUrl: config.COMMS_DATABASE_URL,
+      name: config.COMMS_DATABASE_NAME,
+      ssl: config.COMMS_DATABASE_SSL,
+      logger,
+    });
+  }
 
   if (config.MIGRATE_ON_START) {
     await runMigrations(database, { migrationsFolder: MIGRATIONS_FOLDER });

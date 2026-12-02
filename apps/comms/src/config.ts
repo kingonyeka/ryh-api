@@ -31,6 +31,14 @@ export const commsEnvSchema = baseEnvSchema
 
     COMMS_DATABASE_URL: z.url(),
     COMMS_DATABASE_SSL: flag(false),
+    /**
+     * Use this database name instead of the one in COMMS_DATABASE_URL. For hosts where services
+     * share one Postgres server and the URL points at another service's database (Render's
+     * free plan: one instance, so render.yaml passes identity's URL and COMMS_DATABASE_NAME=comms).
+     */
+    COMMS_DATABASE_NAME: optionalText(),
+    /** Create that database at start-up if it's missing (Render's free plan only). */
+    CREATE_DATABASE_IF_MISSING: flag(false),
 
     /** amqp://user:password@host:5672. comms receives every service's events from here. */
     RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://'),
