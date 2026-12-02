@@ -109,6 +109,18 @@ export const identityEnvSchema = baseEnvSchema
     DEV_LOG_AUTH_SECRETS: flag(false),
 
     /**
+     * RabbitMQ (amqp://user:password@host:5672). When set, identity publishes its saved events
+     * (the outbox) so the comms service sends the emails and texts. Empty = events wait in the
+     * outbox until it is set (e.g. staging before RabbitMQ exists there).
+     */
+    RABBITMQ_URL: optionalText().pipe(
+      z
+        .string()
+        .regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://')
+        .optional(),
+    ),
+
+    /**
      * Where profile photos are saved. No default, so every environment says it explicitly:
      *   s3          your laptop (MinIO) and AWS (Amazon S3)
      *   cloudinary  Render staging

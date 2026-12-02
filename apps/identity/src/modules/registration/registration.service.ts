@@ -186,6 +186,7 @@ export class RegistrationService {
           userId: user!.id,
           fullName: user!.fullName,
           email: user!.email,
+          phone: user!.phone,
         });
 
         const session = await sessions.start(user!, meta, tx);

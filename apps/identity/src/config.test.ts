@@ -90,6 +90,17 @@ describe('loadIdentityConfig', () => {
     ).toThrow(/JWT_SIGNING_KEY_BASE64/);
   });
 
+  it('accepts an optional RabbitMQ URL', () => {
+    expect(loadIdentityConfig({ ...validEnv, RABBITMQ_URL: '' }).RABBITMQ_URL).toBeUndefined();
+    expect(
+      loadIdentityConfig({ ...validEnv, RABBITMQ_URL: 'amqp://ryh:ryh_dev@localhost:5672' })
+        .RABBITMQ_URL,
+    ).toBe('amqp://ryh:ryh_dev@localhost:5672');
+    expect(() => loadIdentityConfig({ ...validEnv, RABBITMQ_URL: 'http://x' })).toThrow(
+      /RABBITMQ_URL/,
+    );
+  });
+
   it('requires STORAGE_DRIVER and the settings of the chosen driver', () => {
     const { STORAGE_DRIVER: _omit, ...withoutDriver } = validEnv;
     expect(() => loadIdentityConfig(withoutDriver)).toThrow(/STORAGE_DRIVER/);

@@ -802,6 +802,47 @@ commerce._
 
 ---
 
+### Notifications (the bell)
+
+From the comms service. Emails and texts are sent by the backend; these endpoints are only for
+the in-app list.
+
+#### `GET /v1/notifications` 🔑
+
+`?limit=20` (max 50) and, for the next page, `&before=<nextBefore>`. Newest first.
+
+```json
+{
+  "notifications": [
+    {
+      "id": "8d2f…",
+      "category": "reportsAndResults",
+      "title": "Your consultation report is ready",
+      "body": "Reviewed and approved by your consultant.",
+      "link": "/reports/123",
+      "readAt": null,
+      "createdAt": "2026-12-02T11:05:00.000Z"
+    }
+  ],
+  "unreadCount": 2,
+  "nextBefore": null
+}
+```
+
+`unreadCount` is the "2 new" badge. `category` is `null` for account and security messages.
+Use `createdAt` for "Today" / "Earlier" and `link` for where tapping goes.
+
+#### `POST /v1/notifications/:id/read` 🔑
+
+Opened one. Returns the notification with `readAt` and the new `unreadCount`.
+`404 notification_not_found` if it isn't theirs.
+
+#### `POST /v1/notifications/read-all` 🔑
+
+"Mark all read". `{ "updated": 2, "unreadCount": 0 }`.
+
+---
+
 ### System
 
 | Endpoint                     | Purpose                                                                     |
@@ -863,6 +904,7 @@ All codes identity can return, in one list.
 | `password_unchanged`             | 400    | Change password: same as current                         |
 | `password_contains_email`        | 400    | Change password: contains email                          |
 | `video_not_found`                | 404    | Video doesn't exist or isn't published                   |
+| `notification_not_found`         | 404    | Notification doesn't exist or isn't theirs               |
 
 ---
 

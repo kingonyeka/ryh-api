@@ -72,6 +72,9 @@ services:
     # MinIO stopped publishing free images in 2025; this is Chainguard's free, maintained build.
     # identity creates the bucket itself on first start (S3_CREATE_BUCKET=true in .env).
     image: cgr.dev/chainguard/minio:latest
+    # The image runs as a restricted user, but Docker creates the data volume owned by root, so
+    # MinIO couldn't write to it and kept stopping. Root is fine for this local-only container.
+    user: root
     restart: unless-stopped
     command: ['server', '/data', '--console-address', ':9001']
     environment:
@@ -92,6 +95,7 @@ services:
       # identity runs on your machine (pnpm dev), not in Docker; this name reaches it.
       IDENTITY_URL: ${KONG_IDENTITY_URL:-http://host.docker.internal:3001}
       VIDEO_URL: ${KONG_VIDEO_URL:-http://host.docker.internal:3007}
+      COMMS_URL: ${KONG_COMMS_URL:-http://host.docker.internal:3005}
       # The same frontend origins identity allows (CORS_ORIGINS in .env).
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Sent to identity on every request; identity's GATEWAY_SECRET in .env must match.

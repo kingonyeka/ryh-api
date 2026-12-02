@@ -134,7 +134,13 @@ export function createApp({
   if (!settings.corsViaGateway) app.use(cors({ allowedOrigins: settings.corsOrigins }));
 
   if (settings.gatewaySecret) {
-    app.use(requireGatewaySecret({ secret: settings.gatewaySecret, exemptPaths: ['/health'] }));
+    // Health checks, and the public keys other services fetch to check tokens (they're public).
+    app.use(
+      requireGatewaySecret({
+        secret: settings.gatewaySecret,
+        exemptPaths: ['/health', '/.well-known/jwks.json'],
+      }),
+    );
   }
 
   app.use(healthRouter({ database: () => database.ping() }));

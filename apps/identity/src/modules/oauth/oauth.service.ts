@@ -90,6 +90,7 @@ export class OAuthService {
           userId: user!.id,
           fullName: user!.fullName,
           email: user!.email,
+          phone: user!.phone,
           via: provider,
         });
         return user!;

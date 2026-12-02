@@ -64,14 +64,15 @@ describe('identity app', () => {
     const secret = 'a-gateway-secret-of-at-least-32-characters';
     const locked = createTestContext({ settings: { gatewaySecret: secret } });
 
-    const direct = await request(locked.app).get('/.well-known/jwks.json');
+    const direct = await request(locked.app).get('/v1/account/me');
     expect(direct.status).toBe(403);
     expect(direct.body.code).toBe('gateway_required');
 
-    const viaKong = await request(locked.app)
-      .get('/.well-known/jwks.json')
-      .set('x-gateway-secret', secret);
-    expect(viaKong.status).toBe(200);
+    const viaKong = await request(locked.app).get('/v1/account/me').set('x-gateway-secret', secret);
+    expect(viaKong.status).toBe(401); // through Kong, now it's just missing a token
+
+    // Other services fetch the public keys directly, so that stays open.
+    expect((await request(locked.app).get('/.well-known/jwks.json')).status).toBe(200);
 
     // Render's health checks call identity directly, without the secret.
     expect((await request(locked.app).get('/health/ready')).status).toBe(200);
