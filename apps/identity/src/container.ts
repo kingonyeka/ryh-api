@@ -10,6 +10,8 @@ import { createLogger, type Logger } from '@ryh/logger';
 import type { AppSettings } from './app';
 import type { IdentityConfig } from './config';
 import { schema, type IdentitySchema } from './db/schema';
+import { createStorage } from './storage/create-storage';
+import type { FileStorage } from './storage/file-storage';
 
 export interface Container {
   config: IdentityConfig;
@@ -17,6 +19,7 @@ export interface Container {
   database: Database<IdentitySchema>;
   signer: TokenSigner;
   verifier: TokenVerifier;
+  storage: FileStorage;
   settings: AppSettings;
 }
 
@@ -57,5 +60,7 @@ export function createContainer(config: IdentityConfig): Container {
     oauthClientIds: { google: config.GOOGLE_CLIENT_IDS, apple: config.APPLE_CLIENT_IDS },
   };
 
-  return { config, logger, database, signer, verifier, settings };
+  const storage = createStorage(config);
+
+  return { config, logger, database, signer, verifier, storage, settings };
 }

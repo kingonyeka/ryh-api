@@ -27,6 +27,9 @@ export const tokenPurpose = pgEnum('token_purpose', ['magic_link', 'password_res
 
 export const oauthProvider = pgEnum('oauth_provider', ['google', 'apple']);
 
+/** Which contact detail a change-with-code is for. */
+export const contactKind = pgEnum('contact_kind', ['email', 'phone']);
+
 /**
  * A member account. It only exists once the person has verified their sign-up code and set a
  * password (or signed in with Google or Apple), so every row here is a real, verified person.
@@ -35,7 +38,11 @@ export const users = pgTable(
   'users',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    /** "Tolu Adebayo". Kept in step with first and last name when those are edited. */
     fullName: text('full_name').notNull(),
+    /** Set from Profile & settings. Empty for older accounts: derived from fullName instead. */
+    firstName: text('first_name'),
+    lastName: text('last_name'),
     /** Always stored lowercase and trimmed, so lookups and uniqueness ignore case. */
     email: text('email').notNull(),
     /** E.164 format, e.g. +15550142290. Optional for Google and Apple sign-ups. */
@@ -43,6 +50,12 @@ export const users = pgTable(
     status: userStatus('status').notNull().default('active'),
     emailVerifiedAt: timestamptz('email_verified_at'),
     phoneVerifiedAt: timestamptz('phone_verified_at'),
+    /** Storage key of the profile photo, e.g. avatars/<id>/<random>.webp. Never a URL. */
+    avatarKey: text('avatar_key'),
+    /** The photo before the last change, kept so "Undo" can bring it back. */
+    previousAvatarKey: text('previous_avatar_key'),
+    /** IANA time zone, e.g. America/New_York. Used for reminders and quiet hours. */
+    timeZone: text('time_zone').notNull().default('America/New_York'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -88,6 +101,8 @@ export const passwordCredentials = pgTable('password_credentials', {
     .references(() => users.id, { onDelete: 'cascade' }),
   /** Argon2id hash in PHC format; it records its own settings, so they can change later. */
   passwordHash: text('password_hash').notNull(),
+  /** For "Last changed 3 months ago". Not updated_at, which also changes on failed log-ins. */
+  passwordChangedAt: timestamptz('password_changed_at').notNull().defaultNow(),
   failedAttempts: integer('failed_attempts').notNull().default(0),
   lockedUntil: timestamptz('locked_until'),
   createdAt: createdAt(),
@@ -166,6 +181,68 @@ export const oauthAccounts = pgTable(
   ],
 );
 
+/** Address and emergency contact (Profile & settings). One row per user, created on first save. */
+export const userProfiles = pgTable('user_profiles', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  addressLine1: text('address_line1'),
+  addressLine2: text('address_line2'),
+  city: text('city'),
+  region: text('region'),
+  postalCode: text('postal_code'),
+  /** ISO 3166-1 alpha-2, e.g. US. */
+  country: text('country'),
+  emergencyContactName: text('emergency_contact_name'),
+  emergencyContactRelationship: text('emergency_contact_relationship'),
+  /** E.164 format. */
+  emergencyContactPhone: text('emergency_contact_phone'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * Changing email or phone: a 6-digit code goes to the NEW address, and the change only
+ * happens once it is entered. Only the latest request per user and kind is usable.
+ */
+export const contactChanges = pgTable(
+  'contact_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: contactKind('kind').notNull(),
+    /** The new email (lowercase) or phone (E.164). */
+    newValue: text('new_value').notNull(),
+    codeHash: text('code_hash').notNull(),
+    codeAttempts: integer('code_attempts').notNull().default(0),
+    codeExpiresAt: timestamptz('code_expires_at').notNull(),
+    codeSentAt: timestamptz('code_sent_at').notNull(),
+    /** Set when used, or when a newer request replaced this one. */
+    closedAt: timestamptz('closed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('contact_changes_user_kind_idx').on(table.userId, table.kind)],
+);
+
+/**
+ * Notifications tab: which channels each kind of message may use, plus quiet hours.
+ * No row means the defaults. The comms service receives every change as an event.
+ */
+export const notificationPreferences = pgTable('notification_preferences', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** { visit_reminders: { email: true, sms: true, in_app: true }, ... } */
+  channels: jsonb('channels').notNull(),
+  quietHoursEnabled: boolean('quiet_hours_enabled').notNull().default(true),
+  /** Local time in the member's time zone, "HH:MM". */
+  quietHoursStart: text('quiet_hours_start').notNull().default('21:00'),
+  quietHoursEnd: text('quiet_hours_end').notNull().default('07:00'),
+  updatedAt: updatedAt(),
+});
+
 /**
  * Transactional outbox: events (e.g. "send this sign-up code") are saved in the same
  * transaction as the change that caused them, then published to RabbitMQ for the comms
@@ -191,9 +268,14 @@ export const schema = {
   oneTimeTokens,
   sessions,
   oauthAccounts,
+  userProfiles,
+  contactChanges,
+  notificationPreferences,
   outboxMessages,
 };
 export type IdentitySchema = typeof schema;
 
 export type User = typeof users.$inferSelect;
 export type Registration = typeof registrations.$inferSelect;
+export type UserProfile = typeof userProfiles.$inferSelect;
+export type ContactChange = typeof contactChanges.$inferSelect;

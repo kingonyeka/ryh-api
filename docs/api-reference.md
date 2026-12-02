@@ -241,29 +241,34 @@ message under its input:
 
 ## Screens → endpoints
 
-| Screen                                                         | Endpoint(s)                                               |
-| -------------------------------------------------------------- | --------------------------------------------------------- |
-| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                  |
-| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                           |
-| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                           |
-| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details |
-| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                         |
-| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)      |
-| Log in                                                         | `POST /v1/auth/login`                                     |
-| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`              |
-| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                |
-| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                   |
-| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                |
-| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                         |
-| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                           |
-| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                      |
-| "This link has expired"                                        | `410 reset_link_expired` from check or reset              |
-| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                            |
-| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                    |
-| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                     |
-| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`            |
-| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                      |
-| Log out                                                        | `POST /v1/auth/logout`                                    |
+| Screen                                                         | Endpoint(s)                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------- |
+| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                      |
+| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                               |
+| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                               |
+| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details     |
+| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                             |
+| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)          |
+| Log in                                                         | `POST /v1/auth/login`                                         |
+| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`                  |
+| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                    |
+| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                       |
+| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                    |
+| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                             |
+| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                               |
+| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                          |
+| "This link has expired"                                        | `410 reset_link_expired` from check or reset                  |
+| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                                |
+| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                        |
+| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                         |
+| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`                |
+| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                          |
+| Log out                                                        | `POST /v1/auth/logout`                                        |
+| Profile & settings → Profile                                   | `GET /v1/account/me`, `PATCH /v1/account/profile`             |
+| Update your profile photo (Save / Remove / Undo)               | `PUT` / `DELETE /v1/account/photo`, `POST …/photo/undo`       |
+| Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`            |
+| Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences` |
+| Profile & settings → Security                                  | `POST /v1/account/password`                                   |
 
 ---
 
@@ -561,23 +566,45 @@ No body. **204**, and the cookie is cleared. It's safe to call even when already
 
 ### Account
 
+Profile & settings: Profile, Notifications and Security tabs. Every endpoint needs
+`Authorization: Bearer`. Payments & receipts come from the commerce service, and the bell's
+notification list from the comms service. Neither is built yet.
+
 #### `GET /v1/account/me` 🔑
 
-**200**: the user, plus whether they have a password (use it to choose between "Change
-password" and "Set a password" in settings):
+**200**: everything the Profile and Security tabs show. `hasPassword` chooses between "Change
+password" and "Set a password"; `passwordChangedAt` is for "Last changed 3 months ago".
+`firstName`/`lastName` are filled in from `fullName` for older accounts.
 
 ```json
 {
   "id": "0b5c5f0e-1f6a-4c1e-9d0a-2a7f5f6b8c11",
   "fullName": "Tolu Adebayo",
+  "firstName": "Tolu",
+  "lastName": "Adebayo",
   "email": "tolu@example.com",
   "phone": "+15550142290",
   "emailVerified": true,
   "phoneVerified": true,
+  "avatarUrl": "https://res.cloudinary.com/…/avatars/0b5c…/Xr2…webp",
+  "timeZone": "America/New_York",
   "createdAt": "2026-11-30T09:54:27.290Z",
-  "hasPassword": true
+  "hasPassword": true,
+  "passwordChangedAt": "2026-09-01T10:00:00.000Z",
+  "address": {
+    "line1": "12 Main St",
+    "line2": null,
+    "city": "New York",
+    "region": "NY",
+    "postalCode": "10001",
+    "country": "US"
+  },
+  "emergencyContact": { "name": "Ade Adebayo", "relationship": "Brother", "phone": "+15550102000" }
 }
 ```
+
+`avatarUrl`, `address` and `emergencyContact` are `null` until set. Sign-in responses
+(`user` in login, sign-up, Google…) include `firstName`, `lastName`, `avatarUrl` and `timeZone` too.
 
 | Status | `code`          | When                                          |
 | ------ | --------------- | --------------------------------------------- |
@@ -585,8 +612,154 @@ password" and "Set a password" in settings):
 | 401    | `token_expired` | Refresh, then retry                           |
 | 401    | `token_invalid` | Bad token, or the account is gone or disabled |
 
-_Profile settings endpoints (edit name, email, phone; change password; devices; delete
-account) come next and will be added here._
+#### `PATCH /v1/account/profile` 🔑
+
+"Save changes". Send only what changed; each section can save on its own. `null` clears the
+address or emergency contact. Returns the same body as `GET /v1/account/me`, and the toast is
+"Your details are saved".
+
+```json
+{
+  "firstName": "Tolu",
+  "lastName": "Adebayo",
+  "timeZone": "America/New_York",
+  "address": {
+    "line1": "12 Main St",
+    "city": "New York",
+    "region": "NY",
+    "postalCode": "10001",
+    "country": "US"
+  },
+  "emergencyContact": {
+    "name": "Ade Adebayo",
+    "relationship": "Brother",
+    "phone": "+1 555 010 2000"
+  }
+}
+```
+
+Rules: names 1–50 characters; `timeZone` is an IANA name (`America/New_York`,
+`Africa/Lagos`); `country` is 2 letters; the phone needs a country code. Email and phone are
+**not** changed here (see below). `400 validation_failed` lists the bad fields.
+
+#### `PUT /v1/account/photo` 🔑
+
+"Save photo". Send `multipart/form-data` with one file in the field **`photo`**: JPG, PNG or
+WebP, up to 5 MB. Do the crop and zoom in the browser, then upload the cropped image (canvas
+→ JPEG). The server checks it really is an image, makes it a 512×512 WebP and removes hidden
+data such as GPS location. Returns the same body as `GET /v1/account/me`, with the new
+`avatarUrl`.
+
+```ts
+const form = new FormData();
+form.append('photo', croppedBlob, 'photo.jpg');
+await fetch(`${API_URL}/v1/account/photo`, {
+  method: 'PUT',
+  headers: { Authorization: `Bearer ${token}` }, // no Content-Type: the browser sets it
+  body: form,
+});
+```
+
+HEIC (iPhone): the server can't read it. Safari can draw HEIC on a canvas, so export the crop
+as JPEG before uploading.
+
+| Status | `code`              | When                                        |
+| ------ | ------------------- | ------------------------------------------- |
+| 400    | `photo_missing`     | No file in the `photo` field                |
+| 413    | `photo_too_large`   | Over 5 MB                                   |
+| 415    | `photo_unsupported` | Not a JPG, PNG or WebP (or not an image)    |
+| 429    | `rate_limited`      | More than 10 uploads a minute (the gateway) |
+
+#### `DELETE /v1/account/photo` 🔑
+
+"Remove photo". Returns the profile with `avatarUrl: null`.
+
+#### `POST /v1/account/photo/undo` 🔑
+
+"Undo" on the "Profile photo updated" toast. Brings back the photo from before the last
+change or removal (and calling it again swaps back). `400 nothing_to_undo` if there was never
+a photo.
+
+#### Changing email or mobile number 🔑
+
+A 6-digit code goes to the **new** email (or by SMS to the new number). The change only
+happens when the code is entered; the old address is then told about it. Codes last 10
+minutes, can be resent after 30 seconds, and stop working after 5 wrong tries.
+
+| Endpoint                        | Body                   | Success                                                                  |
+| ------------------------------- | ---------------------- | ------------------------------------------------------------------------ |
+| `POST /v1/account/email/change` | `{ "email": "…" }`     | `202 { kind, sentTo: "t•••@example.com", expiresAt, resendAvailableAt }` |
+| `POST /v1/account/email/verify` | `{ "code": "048216" }` | `200` the profile, with the new email                                    |
+| `POST /v1/account/phone/change` | `{ "phone": "+1 …" }`  | `202 { kind, sentTo: "+1••••••2290", expiresAt, resendAvailableAt }`     |
+| `POST /v1/account/phone/verify` | `{ "code": "048216" }` | `200` the profile, with the new number                                   |
+
+| Status | `code`                        | When                                        |
+| ------ | ----------------------------- | ------------------------------------------- |
+| 400    | `unchanged`                   | That is already their email/number          |
+| 409    | `email_taken` / `phone_taken` | Another account uses it                     |
+| 429    | `resend_too_soon`             | Wait `retryAfterSeconds`                    |
+| 400    | `code_invalid`                | Wrong or expired code (`attemptsRemaining`) |
+| 429    | `too_many_attempts`           | 5 wrong codes: send a new code              |
+| 404    | `no_pending_change`           | No code was sent, or it was already used    |
+
+On staging, codes appear in identity's Render logs until the comms service sends them.
+
+#### `POST /v1/account/password` 🔑
+
+Security → "Update password".
+
+```json
+{ "currentPassword": "Reclaim2026", "newPassword": "Fresh2026Start" }
+```
+
+`currentPassword` is required when `hasPassword` is true; Google/Apple accounts without a
+password leave it out to set their first one. Rules: 8+ characters, a number, an uppercase
+letter, and not containing their email. This device stays signed in, **every other device is
+signed out**, and a confirmation email is sent.
+
+**200**: `{ "passwordUpdated": true, "passwordChangedAt": "…", "otherDevicesSignedOut": 2 }`
+
+| Status | `code`                      | When                                        |
+| ------ | --------------------------- | ------------------------------------------- |
+| 400    | `current_password_required` | Account has a password but none was sent    |
+| 400    | `current_password_invalid`  | Current password is wrong                   |
+| 400    | `password_unchanged`        | New password is the same as the current one |
+| 400    | `password_contains_email`   | New password contains their email           |
+| 400    | `validation_failed`         | Breaks a rule (see `errors`)                |
+
+#### Notification preferences 🔑
+
+| Endpoint                                      | Purpose                   |
+| --------------------------------------------- | ------------------------- |
+| `GET /v1/account/notification-preferences`    | The table and quiet hours |
+| `PUT /v1/account/notification-preferences`    | "Save preferences"        |
+| `DELETE /v1/account/notification-preferences` | "Reset to default"        |
+
+All three return:
+
+```json
+{
+  "channels": {
+    "visitReminders": { "email": true, "sms": true, "inApp": true },
+    "reportsAndResults": { "email": true, "sms": false, "inApp": true },
+    "planReminders": { "email": false, "sms": false, "inApp": true },
+    "careTeamMessages": { "email": true, "sms": true, "inApp": true },
+    "courseUpdates": { "email": true, "sms": false, "inApp": true },
+    "paymentsAndReceipts": { "email": true, "sms": false, "inApp": true },
+    "newsAndOffers": { "email": false, "sms": false, "inApp": false }
+  },
+  "required": ["visitReminders", "paymentsAndReceipts"],
+  "quietHours": { "enabled": true, "start": "21:00", "end": "07:00" },
+  "timeZone": "America/New_York",
+  "isDefault": true
+}
+```
+
+`PUT` takes the changed rows only, or all of them:
+`{ "channels": { "newsAndOffers": { "email": true, "sms": false, "inApp": true } }, "quietHours": { "enabled": false } }`.
+Rows in `required` must keep `email: true` (`400 validation_failed` otherwise). Quiet hours
+use the member's `timeZone`; visit reminders still come through. For "Undo", `PUT` the
+previous values back.
 
 ---
 
@@ -638,6 +811,18 @@ All codes identity can return, in one list.
 | `token_invalid`                  | 401    | Bad token                                                |
 | `gateway_required`               | 403    | Called a service's own URL instead of the gateway        |
 | `forbidden`                      | 403    | Signed in but not allowed                                |
+| `photo_missing`                  | 400    | Photo upload: no file in `photo`                         |
+| `photo_too_large`                | 413    | Photo over 5 MB                                          |
+| `photo_unsupported`              | 415    | Photo isn't a JPG, PNG or WebP                           |
+| `nothing_to_undo`                | 400    | Photo undo: no earlier photo                             |
+| `unchanged`                      | 400    | Email/phone change: same as now                          |
+| `email_taken`                    | 409    | Email change: used by another account                    |
+| `phone_taken`                    | 409    | Phone change: used by another account                    |
+| `no_pending_change`              | 404    | Email/phone verify: no code sent                         |
+| `current_password_required`      | 400    | Change password: current one missing                     |
+| `current_password_invalid`       | 400    | Change password: current one wrong                       |
+| `password_unchanged`             | 400    | Change password: same as current                         |
+| `password_contains_email`        | 400    | Change password: contains email                          |
 
 ---
 

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { createTestContext, migrate } from './test/helpers';
 import { createApp } from './app';
 import { testSettings } from './test/helpers';
+import { MemoryStorage } from './storage/memory.storage';
 
 const { app, auth, database, logger } = createTestContext();
 
@@ -21,6 +22,7 @@ describe('identity app', () => {
       database: { db: database.db, ping: () => Promise.reject(new Error('down')) },
       signer: auth.signer,
       verifier: auth.verifier,
+      storage: new MemoryStorage(),
       settings: testSettings,
     });
     const res = await request(down).get('/health/ready');

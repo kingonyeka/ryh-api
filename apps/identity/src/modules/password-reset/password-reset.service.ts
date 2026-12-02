@@ -91,7 +91,13 @@ export class PasswordResetService {
         .values({ userId: used.userId, passwordHash })
         .onConflictDoUpdate({
           target: passwordCredentials.userId,
-          set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: new Date() },
+          set: {
+            passwordHash,
+            passwordChangedAt: new Date(),
+            failedAttempts: 0,
+            lockedUntil: null,
+            updatedAt: new Date(),
+          },
         });
       await sessions.revokeAll(used.userId, tx);
 

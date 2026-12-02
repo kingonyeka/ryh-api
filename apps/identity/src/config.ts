@@ -29,6 +29,13 @@ const idList = z
       .filter(Boolean),
   );
 
+/** Optional text: an empty value (e.g. `S3_ENDPOINT=` in .env) counts as not set. */
+const optionalText = () =>
+  z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined);
+
 /** Every setting the identity service reads. It refuses to start if any is missing or invalid. */
 export const identityEnvSchema = baseEnvSchema
   .extend({
@@ -100,6 +107,32 @@ export const identityEnvSchema = baseEnvSchema
 
     /** Local development only: print sign-up codes and links in the logs. */
     DEV_LOG_AUTH_SECRETS: flag(false),
+
+    /**
+     * Where profile photos are saved. No default, so every environment says it explicitly:
+     *   s3          your laptop (MinIO) and AWS (Amazon S3)
+     *   cloudinary  Render staging
+     *   memory      tests only (refused in production)
+     */
+    STORAGE_DRIVER: z.enum(['s3', 'cloudinary', 'memory']),
+
+    /** Cloudinary: cloudinary://<api_key>:<api_secret>@<cloud_name>. A secret. */
+    CLOUDINARY_URL: optionalText(),
+    /** Keeps environments apart inside one Cloudinary account. */
+    CLOUDINARY_FOLDER: z.string().trim().default('ryh'),
+
+    /** S3 / MinIO bucket and region. */
+    S3_BUCKET: optionalText(),
+    S3_REGION: optionalText(),
+    /** Base of public photo URLs: CloudFront on AWS, http://localhost:9000/<bucket> for MinIO. */
+    S3_PUBLIC_BASE_URL: optionalText().pipe(z.url().optional()),
+    /** MinIO only (http://localhost:9000). Leave empty on AWS. */
+    S3_ENDPOINT: optionalText().pipe(z.url().optional()),
+    /** MinIO only. On AWS leave both empty: the server's IAM role provides access. */
+    S3_ACCESS_KEY_ID: optionalText(),
+    S3_SECRET_ACCESS_KEY: optionalText(),
+    /** Local MinIO only: create the bucket at startup. */
+    S3_CREATE_BUCKET: flag(false),
   })
   .superRefine((env, ctx) => {
     if (env.REFRESH_COOKIE_SAMESITE === 'none' && !env.REFRESH_COOKIE_SECURE) {
@@ -114,6 +147,39 @@ export const identityEnvSchema = baseEnvSchema
         code: 'custom',
         path: ['DEV_LOG_AUTH_SECRETS'],
         message: 'must never be true in production',
+      });
+    }
+
+    const required = (keys: (keyof typeof env)[], why: string) => {
+      for (const key of keys) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: `is required ${why}` });
+      }
+    };
+    if (env.STORAGE_DRIVER === 'cloudinary') {
+      required(['CLOUDINARY_URL'], 'when STORAGE_DRIVER is cloudinary');
+      if (env.CLOUDINARY_URL && !env.CLOUDINARY_URL.startsWith('cloudinary://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CLOUDINARY_URL'],
+          message: 'must look like cloudinary://<api_key>:<api_secret>@<cloud_name>',
+        });
+      }
+    }
+    if (env.STORAGE_DRIVER === 's3') {
+      required(['S3_BUCKET', 'S3_REGION', 'S3_PUBLIC_BASE_URL'], 'when STORAGE_DRIVER is s3');
+      if (!env.S3_ACCESS_KEY_ID !== !env.S3_SECRET_ACCESS_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['S3_SECRET_ACCESS_KEY'],
+          message: 'set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither',
+        });
+      }
+    }
+    if (env.STORAGE_DRIVER === 'memory' && env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_DRIVER'],
+        message: 'memory is for tests only; use s3 or cloudinary in production',
       });
     }
   });

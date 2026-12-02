@@ -6,6 +6,7 @@ import { createApp, type AppSettings } from '../app';
 import type { Logger } from '@ryh/logger';
 import { outboxMessages, passwordCredentials, schema, users } from '../db/schema';
 import { hashPassword } from '../shared/password';
+import { MemoryStorage } from '../storage/memory.storage';
 
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgres://identity_svc:identity_dev@localhost:5432/identity';
@@ -27,6 +28,7 @@ export function createTestContext(
 ) {
   const logger = overrides.logger ?? silentLogger();
   const auth = createTestAuth();
+  const storage = new MemoryStorage();
   const database = createDatabase({
     url: TEST_DATABASE_URL,
     schema,
@@ -38,9 +40,10 @@ export function createTestContext(
     database,
     signer: auth.signer,
     verifier: auth.verifier,
+    storage,
     settings: { ...testSettings, ...overrides.settings },
   });
-  return { app, auth, database, db: database.db, logger };
+  return { app, auth, database, db: database.db, logger, storage };
 }
 
 export const migrate = (database: Parameters<typeof runMigrations>[0]) =>
