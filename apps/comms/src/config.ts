@@ -63,16 +63,22 @@ export const commsEnvSchema = baseEnvSchema
     /**
      * How emails are sent:
      *   smtp      local (Mailpit catches them: http://localhost:8025)
-     *   sendgrid  staging and production (Twilio SendGrid)
+     *   resend    staging (Render's free plan blocks SMTP; Resend sends over HTTPS)
+     *   sendgrid  production (Twilio SendGrid)
      *   log       print them in the logs only
      */
-    EMAIL_DRIVER: z.enum(['smtp', 'sendgrid', 'log']),
-    /** e.g. "Reclaim Your Health <hello@reclaimyourhealth.com>". SendGrid needs it verified. */
+    EMAIL_DRIVER: z.enum(['smtp', 'resend', 'sendgrid', 'log']),
+    /**
+     * e.g. "Reclaim Your Health <hello@reclaimyourhealth.com>". Resend and SendGrid need the
+     * domain verified. Resend's test sender, onboarding@resend.dev, only emails your own Resend
+     * login address.
+     */
     EMAIL_FROM: z.string().min(3),
     SMTP_URL: optionalText(),
+    RESEND_API_KEY: optionalText(),
     SENDGRID_API_KEY: optionalText(),
 
-    /** How SMS is sent: twilio, or log (print only; the default locally). */
+    /** How SMS is sent: twilio (production), or log (printed in the logs: local and staging). */
     SMS_DRIVER: z.enum(['twilio', 'log']),
     TWILIO_ACCOUNT_SID: optionalText(),
     TWILIO_AUTH_TOKEN: optionalText(),
@@ -89,6 +95,7 @@ export const commsEnvSchema = baseEnvSchema
       }
     };
     if (env.EMAIL_DRIVER === 'smtp') required(['SMTP_URL'], 'when EMAIL_DRIVER is smtp');
+    if (env.EMAIL_DRIVER === 'resend') required(['RESEND_API_KEY'], 'when EMAIL_DRIVER is resend');
     if (env.EMAIL_DRIVER === 'sendgrid') {
       required(['SENDGRID_API_KEY'], 'when EMAIL_DRIVER is sendgrid');
     }

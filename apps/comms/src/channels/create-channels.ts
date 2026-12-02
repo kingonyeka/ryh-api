@@ -2,6 +2,7 @@ import type { Logger } from '@ryh/logger';
 import type { CommsConfig } from '../config';
 import {
   LogSender,
+  ResendEmailSender,
   SendGridEmailSender,
   SmtpEmailSender,
   TwilioSmsSender,
@@ -21,7 +22,9 @@ export function createChannels(config: CommsConfig, logger: Logger): ChannelSend
       ? new SmtpEmailSender(config.SMTP_URL!, config.EMAIL_FROM)
       : config.EMAIL_DRIVER === 'sendgrid'
         ? new SendGridEmailSender(config.SENDGRID_API_KEY!, config.EMAIL_FROM)
-        : new LogSender(logger, 'email');
+        : config.EMAIL_DRIVER === 'resend'
+          ? new ResendEmailSender(config.RESEND_API_KEY!, config.EMAIL_FROM)
+          : new LogSender(logger, 'email');
 
   const sms: SmsSender =
     config.SMS_DRIVER === 'twilio'
