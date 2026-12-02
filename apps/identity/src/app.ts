@@ -12,6 +12,13 @@ import {
 import type { Logger } from '@ryh/logger';
 import type { IdentitySchema } from './db/schema';
 import { accountRouter } from './modules/account/account.routes';
+import { AccountService } from './modules/account/account.service';
+import { PasswordChangeService } from './modules/account/password-change.service';
+import { PhotoService } from './modules/account/photo.service';
+import { contactChangeRouter } from './modules/contact-change/contact-change.routes';
+import { ContactChangeService } from './modules/contact-change/contact-change.service';
+import { notificationPreferencesRouter } from './modules/notification-preferences/notification-preferences.routes';
+import { NotificationPreferencesService } from './modules/notification-preferences/notification-preferences.service';
 import { keysRouter } from './modules/keys/keys.routes';
 import { loginRouter } from './modules/login/login.routes';
 import { oauthRouter } from './modules/oauth/oauth.routes';
@@ -34,6 +41,7 @@ import { sessionRouter } from './modules/sessions/session.routes';
 import { SessionService } from './modules/sessions/session.service';
 import { createTokenHasher } from './shared/crypto';
 import { OneTimeTokens } from './shared/one-time-tokens';
+import type { FileStorage } from './storage/file-storage';
 
 export interface AppSettings {
   tokenHashSecret: string;
@@ -57,6 +65,8 @@ export interface AppDependencies {
   database: Pick<Database<IdentitySchema>, 'db' | 'ping'>;
   signer: TokenSigner;
   verifier: TokenVerifier;
+  /** Where profile photos go: MinIO/S3, Cloudinary, or memory in tests. */
+  storage: FileStorage;
   settings: AppSettings;
 }
 
@@ -66,6 +76,7 @@ export function createApp({
   database,
   signer,
   verifier,
+  storage,
   settings,
 }: AppDependencies): Express {
   const { db } = database;
@@ -105,7 +116,21 @@ export function createApp({
   }
   const oauth = new OAuthService(db, sessions, verifiers);
 
+  const account = new AccountService(db, storage);
+  const photos = new PhotoService(db, storage, account, logger);
+  const passwords = new PasswordChangeService(db, account);
+  const contactChanges = new ContactChangeService({
+    db,
+    account,
+    hashToken,
+    logger,
+    exposeSecretsInLogs: settings.exposeSecretsInLogs,
+  });
+  const notificationPreferences = new NotificationPreferencesService(db, account);
+
   const app = createBaseApp({ logger });
+  // Lets every sign-in response include the photo URL (see sendSession).
+  app.locals.photoUrl = (key: string) => storage.publicUrl(key);
   if (!settings.corsViaGateway) app.use(cors({ allowedOrigins: settings.corsOrigins }));
 
   if (settings.gatewaySecret) {
@@ -120,7 +145,9 @@ export function createApp({
   app.use(passwordResetRouter(passwordResets));
   app.use(oauthRouter(oauth, settings.cookies));
   app.use(sessionRouter(sessions, settings.cookies, settings.corsOrigins));
-  app.use(accountRouter(db, verifier));
+  app.use(accountRouter({ account, photos, passwords, verifier }));
+  app.use(contactChangeRouter(contactChanges, verifier));
+  app.use(notificationPreferencesRouter(notificationPreferences, verifier));
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

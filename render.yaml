@@ -98,6 +98,14 @@ services:
       # Google OAuth Client ID(s); asked for once. Apple stays off until APPLE_CLIENT_IDS is added.
       - key: GOOGLE_CLIENT_IDS
         sync: false
+      # Profile photos on staging go to Cloudinary (S3 on AWS later; MinIO on laptops).
+      - key: STORAGE_DRIVER
+        value: cloudinary
+      - key: CLOUDINARY_FOLDER
+        value: ryh-staging
+      # cloudinary://<api_key>:<api_secret>@<cloud_name>. Secret: set it in the Render dashboard.
+      - key: CLOUDINARY_URL
+        sync: false
 
   # ── Kong: the API gateway, the URL the frontend calls ──────────────────────────────────────
   - type: web

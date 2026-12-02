@@ -30,6 +30,10 @@ services:
           - /v1/auth/password
           - /v1/auth/google
           - /v1/auth/apple
+          # Password changes and email/phone change codes: same guessing and spamming risk.
+          - /v1/account/password
+          - /v1/account/email
+          - /v1/account/phone
         strip_path: false
         plugins:
           - name: rate-limiting
@@ -40,6 +44,25 @@ services:
               policy: local
               error_code: 429
               error_message: Too many attempts. Please wait a moment and try again.
+      # Profile photo uploads: up to 5 MB (plus form overhead) instead of the global 1 MB.
+      - name: identity-account-photo
+        paths:
+          - /v1/account/photo
+        strip_path: false
+        plugins:
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 6
+              size_unit: megabytes
+              require_content_length: false
+          - name: rate-limiting
+            config:
+              minute: 10
+              hour: 60
+              limit_by: ip
+              policy: local
+              error_code: 429
+              error_message: Too many photo uploads. Please wait a moment and try again.
       # Everything else identity serves: refresh, logout, account, public keys.
       - name: identity
         paths:

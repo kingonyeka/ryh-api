@@ -9,6 +9,7 @@ const validEnv = {
   JWT_SIGNING_KEY_BASE64: Buffer.from(generateSigningKey().privateKeyPem).toString('base64'),
   APP_URL: 'http://localhost:3000',
   TOKEN_HASH_SECRET: 'a-very-long-secret-used-only-in-tests-1234',
+  STORAGE_DRIVER: 'memory',
 };
 
 describe('loadIdentityConfig', () => {
@@ -87,6 +88,49 @@ describe('loadIdentityConfig', () => {
         JWT_SIGNING_KEY_BASE64: Buffer.from('nope').toString('base64'),
       }),
     ).toThrow(/JWT_SIGNING_KEY_BASE64/);
+  });
+
+  it('requires STORAGE_DRIVER and the settings of the chosen driver', () => {
+    const { STORAGE_DRIVER: _omit, ...withoutDriver } = validEnv;
+    expect(() => loadIdentityConfig(withoutDriver)).toThrow(/STORAGE_DRIVER/);
+
+    expect(() => loadIdentityConfig({ ...validEnv, STORAGE_DRIVER: 'cloudinary' })).toThrow(
+      /CLOUDINARY_URL/,
+    );
+    expect(() =>
+      loadIdentityConfig({
+        ...validEnv,
+        STORAGE_DRIVER: 'cloudinary',
+        CLOUDINARY_URL: 'https://wrong.example.com',
+      }),
+    ).toThrow(/CLOUDINARY_URL/);
+    const cloudinary = loadIdentityConfig({
+      ...validEnv,
+      STORAGE_DRIVER: 'cloudinary',
+      CLOUDINARY_URL: 'cloudinary://key:secret@demo',
+      CLOUDINARY_FOLDER: 'ryh-staging',
+    });
+    expect(cloudinary.CLOUDINARY_FOLDER).toBe('ryh-staging');
+
+    expect(() => loadIdentityConfig({ ...validEnv, STORAGE_DRIVER: 's3' })).toThrow(
+      /S3_BUCKET[\s\S]*S3_REGION[\s\S]*S3_PUBLIC_BASE_URL/,
+    );
+    const s3 = {
+      ...validEnv,
+      STORAGE_DRIVER: 's3',
+      S3_BUCKET: 'ryh-dev',
+      S3_REGION: 'us-east-1',
+      S3_PUBLIC_BASE_URL: 'http://localhost:9000/ryh-dev',
+      S3_ENDPOINT: '',
+    };
+    expect(loadIdentityConfig(s3).S3_ENDPOINT).toBeUndefined();
+    expect(() => loadIdentityConfig({ ...s3, S3_ACCESS_KEY_ID: 'only-one' })).toThrow(
+      /S3_SECRET_ACCESS_KEY/,
+    );
+
+    expect(() => loadIdentityConfig({ ...validEnv, NODE_ENV: 'production' })).toThrow(
+      /STORAGE_DRIVER/,
+    );
   });
 
   it('names every missing variable', () => {

@@ -14,6 +14,7 @@ describe('createContainer', () => {
       TOKEN_HASH_SECRET: 'a-very-long-secret-used-only-in-tests-1234',
       CORS_ORIGINS: 'http://localhost:3000',
       LOG_LEVEL: 'silent',
+      STORAGE_DRIVER: 'memory',
     });
     const container = createContainer(config);
 
@@ -22,6 +23,7 @@ describe('createContainer', () => {
     expect(container.database.pool.options.application_name).toBe('identity');
     expect(container.settings.corsOrigins).toEqual(['http://localhost:3000']);
     expect(container.settings.cookies).toEqual({ secure: true, sameSite: 'lax' });
+    expect(container.storage.driver).toBe('memory');
 
     const { token } = container.signer.sign({ id: 'u1', type: 'client', permissions: [] });
     await expect(container.verifier.verify(token)).resolves.toMatchObject({ id: 'u1' });

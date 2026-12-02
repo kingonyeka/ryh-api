@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import type { User } from '../../db/schema';
-import { toPublicUser } from '../account/public-user';
+import { toPublicUser, type PhotoUrl } from '../account/public-user';
 import { setRefreshCookie, type CookieSettings } from './cookies';
 import type { IssuedSession } from './session.service';
 
@@ -20,7 +20,7 @@ export function sendSession(
   res.status(status).json({
     accessToken: session.accessToken,
     accessTokenExpiresAt: session.accessTokenExpiresAt,
-    user: toPublicUser(user),
+    user: toPublicUser(user, res.app.locals.photoUrl as PhotoUrl | undefined),
     ...extra,
   });
 }
