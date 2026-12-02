@@ -43,55 +43,36 @@ real inbox.
 
 ---
 
-## 1. The end-to-end script
+## 1. The end-to-end scripts
+
+One script per flow, in [`scripts/e2e/`](../scripts/e2e/README.md):
 
 ```bash
-bash scripts/e2e.sh
+bash scripts/e2e/run-all.sh            # every flow, one summary at the end
+bash scripts/e2e/02-login.sh           # one flow
+bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 ```
 
-It signs up **Lee Owonikoko, techillionaire@gmail.com**, then goes through every flow. It reads
-each code and link from Mailpit by itself. When it can't (for example on staging), it asks you to
-paste them. Every request is printed as a curl command you can rerun on its own.
+| Script                           | Flow                                                        |
+| -------------------------------- | ----------------------------------------------------------- |
+| `00-health.sh`                   | Kong and every service answer                               |
+| `01-signup.sh`                   | 3-step sign-up, with every mistake a member can make        |
+| `02-login.sh`                    | Password log-in, and the 15-minute lockout                  |
+| `03-sessions.sh`                 | Tokens, refresh, stolen-cookie detection, CSRF, two devices |
+| `04-magic-link.sh`               | Passwordless sign-in link                                   |
+| `05-forgot-password.sh`          | Forgot password → reset link → new password                 |
+| `06-profile.sh`                  | Name, time zone, address, emergency contact, photo          |
+| `07-notification-preferences.sh` | The Notifications tab                                       |
+| `08-contact-change.sh`           | Change email and mobile number                              |
+| `09-password-change.sh`          | Change password                                             |
+| `10-notifications.sh`            | The bell (comms)                                            |
+| `11-videos.sh`                   | Video catalog                                               |
+| `12-gateway.sh`                  | CORS, request IDs, rate limits, body limit, direct calls    |
 
-Change who it signs up, or where it points, with variables in front:
-
-```bash
-EMAIL=someone@example.com PHONE=+2348011111111 PASSWORD=Secret2026 bash scripts/e2e.sh
-
-# Against staging: codes come from identity's Render logs, and you paste them
-API_URL=https://ryh-gateway.onrender.com MAILPIT_URL= bash scripts/e2e.sh
-```
-
-| Variable                   | Default                                          |
-| -------------------------- | ------------------------------------------------ |
-| `API_URL`                  | `http://localhost:8000` (Kong)                   |
-| `MAILPIT_URL`              | `http://localhost:8025` (empty = ask for codes)  |
-| `FIRST_NAME` / `LAST_NAME` | `Lee` / `Owonikoko`                              |
-| `EMAIL`                    | `techillionaire@gmail.com`                       |
-| `PHONE`                    | `+2349031106037`                                 |
-| `PASSWORD`                 | `Reclaim2026` (restored at the end of every run) |
-
-It is safe to run again: if the account already exists, it skips sign-up and logs in. The
-password is changed during the run and set back at the end.
-
-What it checks, in order:
-
-| #   | Flow                                                                             |
-| --- | -------------------------------------------------------------------------------- |
-| 0   | Kong is up; identity answers through Kong                                        |
-| 1   | Sign-up: details → wrong code refused → right code → password → signed in        |
-| 2   | Log-in: wrong password refused → right password → `GET /v1/account/me`           |
-| 3   | Refresh (cookie) → log out → refresh refused                                     |
-| 4   | Passwordless: sign-in link → signed in → the same link can't be reused           |
-| 5   | Forgot password → reset link → new password → the old one stops working          |
-| 6   | Profile: name, time zone, address, emergency contact; photo upload, remove, undo |
-| 7   | Notification preferences: defaults, save, a "Required" row is enforced, reset    |
-| 8   | Change email (code to the new address) and back                                  |
-| 9   | Change phone (optional: you paste the SMS code)                                  |
-| 10  | Change password: a wrong current password is refused; change; still signed in    |
-| 11  | The bell: list, mark one read, mark all read                                     |
-| 12  | Video catalog                                                                    |
-| 13  | Log out                                                                          |
+They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
+codes and links from Mailpit by themselves, print every request as a curl command, and put the
+account back as they found it. Settings (who, where, staging) are in
+[`scripts/e2e/README.md`](../scripts/e2e/README.md).
 
 ---
 
