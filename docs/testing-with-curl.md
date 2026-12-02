@@ -32,14 +32,16 @@ pnpm --filter @ryh/video dev          # terminal 3 (optional): the video catalog
 
 ### Where codes and links appear
 
-| Where          | Emails (codes, links)                   | Texts (SMS codes)  |
-| -------------- | --------------------------------------- | ------------------ |
-| Your laptop    | Mailpit: <http://localhost:8025>        | the comms terminal |
-| Your laptop    | also the identity terminal (`DEV ONLY`) |                    |
-| Render staging | identity's logs in the Render dashboard | identity's logs    |
+| Where          | Emails (codes, links)                   | Texts (SMS codes)         |
+| -------------- | --------------------------------------- | ------------------------- |
+| Your laptop    | Mailpit: <http://localhost:8025>        | the comms terminal        |
+| Your laptop    | also the identity terminal (`DEV ONLY`) |                           |
+| Render staging | your real inbox (Resend; check spam)    | ryh-comms' logs in Render |
+| Render staging | also identity's logs (`DEV_LOG_AUTH_…`) | also identity's logs      |
 
-Locally every email goes to Mailpit, **including emails to real addresses**. Nothing reaches a
-real inbox.
+Locally every email goes to Mailpit, **including emails to real addresses**. On staging, Resend
+only delivers to the Resend account's own address (techillionaire@gmail.com) until a domain is
+verified.
 
 ---
 

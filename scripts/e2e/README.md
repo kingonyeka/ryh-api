@@ -60,7 +60,8 @@ IDENTITY_LOG=identity.log bash scripts/e2e/run-all.sh
 
 **Staging:**
 `API_URL=https://ryh-gateway.onrender.com MAILPIT_URL= IDENTITY_DIRECT_URL=https://ryh-identity.onrender.com bash scripts/e2e/run-all.sh`.
-Codes are in identity's Render logs; each run there leaves a few throwaway accounts.
+Paste each code when asked: emails arrive in your inbox (Resend), SMS codes are in ryh-comms'
+Render logs. Each run there leaves a few throwaway accounts.
 
 ## Adding a flow
 
