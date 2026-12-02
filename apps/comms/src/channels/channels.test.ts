@@ -4,6 +4,7 @@ import {
   LogSender,
   parseAddress,
   ProviderError,
+  ResendEmailSender,
   SendGridEmailSender,
   TwilioSmsSender,
 } from './channels';
@@ -50,6 +51,38 @@ describe('SendGrid', () => {
     await expect(bad.send(email)).rejects.toMatchObject({ retryable: false });
     const ok = new SendGridEmailSender('k', 'a@b.co', fakeFetch(202).fn);
     expect(await ok.send(email)).toEqual({ providerMessageId: undefined });
+  });
+});
+
+describe('Resend', () => {
+  it('sends with the API key and returns the email ID', async () => {
+    const fetch = fakeFetch(200, { id: 're-123' });
+    const sender = new ResendEmailSender(
+      're_key',
+      'Reclaim Your Health <hello@ryh.test>',
+      fetch.fn,
+    );
+    expect(await sender.send(email)).toEqual({ providerMessageId: 're-123' });
+
+    const { url, init } = fetch.calls[0]!;
+    expect(url).toBe('https://api.resend.com/emails');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer re_key');
+    expect(JSON.parse(init.body as string)).toEqual({
+      from: 'Reclaim Your Health <hello@ryh.test>',
+      to: ['tolu@example.com'],
+      subject: 'Hi',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+    });
+  });
+
+  it('marks 5xx and 429 as worth retrying, other errors not', async () => {
+    const busy = new ResendEmailSender('k', 'a@b.co', fakeFetch(429, { message: 'slow down' }).fn);
+    await expect(busy.send(email)).rejects.toMatchObject({ retryable: true });
+    const bad = new ResendEmailSender('k', 'a@b.co', fakeFetch(403, { message: 'domain' }).fn);
+    await expect(bad.send(email)).rejects.toThrow(
+      new ProviderError('Resend answered 403: domain', false),
+    );
   });
 });
 
@@ -129,6 +162,12 @@ describe('helpers', () => {
       logger,
     );
     expect([real.email.driver, real.sms.driver]).toEqual(['sendgrid', 'twilio']);
+    expect(
+      createChannels(
+        { ...base, EMAIL_DRIVER: 'resend', RESEND_API_KEY: 're_k', SMS_DRIVER: 'log' },
+        logger,
+      ).email.driver,
+    ).toBe('resend');
     expect(
       createChannels(
         { ...base, EMAIL_DRIVER: 'smtp', SMTP_URL: 'smtp://localhost:1025', SMS_DRIVER: 'log' },

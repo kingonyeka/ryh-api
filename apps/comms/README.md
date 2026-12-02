@@ -4,14 +4,15 @@ Sends **every notification** on the platform: email, SMS and the in-app bell, fo
 service. Other services never send messages themselves; they publish an event, and comms
 decides who gets what, on which channel, and when.
 
-|               |                                                                                |
-| ------------- | ------------------------------------------------------------------------------ |
-| Package       | `@ryh/comms`                                                                   |
-| Port          | **3005**                                                                       |
-| Database      | `comms` (login `comms_svc`)                                                    |
-| Queue         | `comms.events` (+ `.retry`, `.dead`) on the `ryh.events` exchange              |
-| Gateway paths | `/v1/notifications/*` (the bell)                                               |
-| Providers     | Email: Mailpit locally, Twilio SendGrid on staging. SMS: logs locally, Twilio. |
+|               |                                                                    |
+| ------------- | ------------------------------------------------------------------ |
+| Package       | `@ryh/comms`                                                       |
+| Port          | **3005**                                                           |
+| Database      | `comms` (login `comms_svc`)                                        |
+| Queue         | `comms.events` (+ `.retry`, `.dead`) on the `ryh.events` exchange  |
+| Gateway paths | `/v1/notifications/*` (the bell)                                   |
+| Providers     | Email: Mailpit locally, Resend on staging, SendGrid in production. |
+|               | SMS: logs locally and on staging, Twilio in production.            |
 
 ## Run it
 
@@ -34,7 +35,7 @@ src/
     identity.ts           sign-up code, welcome, links, password and contact changes
     templates/layout.ts   the email layout (HTML + plain text)
     index.ts              the catalog, and the event types comms listens to
-  channels/             SendGrid, SMTP (Mailpit), Twilio, log
+  channels/             SMTP (Mailpit), Resend, SendGrid, Twilio, log
   modules/
     intake/             event → settings, quiet hours → deliveries + inbox (idempotent)
     dispatch/           sends deliveries, retries 30 s / 1 / 2 / 4 min, then failed

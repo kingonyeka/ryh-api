@@ -62,7 +62,7 @@ export class SmtpEmailSender implements EmailSender {
   }
 }
 
-/** Twilio SendGrid's v3 Mail Send API. */
+/** Twilio SendGrid's v3 Mail Send API (production). */
 export class SendGridEmailSender implements EmailSender {
   readonly driver = 'sendgrid';
 
@@ -94,6 +94,40 @@ export class SendGridEmailSender implements EmailSender {
       );
     }
     return { providerMessageId: res.headers.get('x-message-id') ?? undefined };
+  }
+}
+
+/** Resend's Emails API (staging). Sends over HTTPS, so it works where SMTP ports are blocked. */
+export class ResendEmailSender implements EmailSender {
+  readonly driver = 'resend';
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly from: string,
+    private readonly fetchFn: typeof fetch = fetch,
+  ) {}
+
+  async send(message: EmailMessage): Promise<SendResult> {
+    const res = await this.fetchFn('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: this.from,
+        to: [message.to],
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!res.ok) {
+      throw new ProviderError(
+        `Resend answered ${res.status}: ${body.message ?? 'no details'}`,
+        retryableStatus(res.status),
+      );
+    }
+    return { providerMessageId: body.id };
   }
 }
 
