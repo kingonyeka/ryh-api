@@ -60,7 +60,9 @@ export class Dispatcher {
       const due = await tx
         .select({ id: deliveries.id })
         .from(deliveries)
-        .where(and(eq(deliveries.status, 'pending'), lte(deliveries.sendAfter, new Date())))
+        // The database's clock, not this server's: rows get their default send time from the
+        // database, and the two clocks can differ by a little (CI runs them on separate machines).
+        .where(and(eq(deliveries.status, 'pending'), lte(deliveries.sendAfter, sql`now()`)))
         .orderBy(asc(deliveries.sendAfter))
         .limit(this.options.batchSize ?? 20)
         .for('update', { skipLocked: true });

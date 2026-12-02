@@ -113,6 +113,12 @@ export const identityEnvSchema = baseEnvSchema
      * (the outbox) so the comms service sends the emails and texts. Empty = events wait in the
      * outbox until it is set (e.g. staging before RabbitMQ exists there).
      */
+    /**
+     * Health-check URLs pinged (at most once a minute) after events are published, to wake
+     * services that sleep when idle (Render's free plan). Comma-separated; empty = off.
+     */
+    WAKE_URLS: originList,
+
     RABBITMQ_URL: optionalText().pipe(
       z
         .string()

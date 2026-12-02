@@ -7,6 +7,12 @@
 #     identity only serves requests carrying Kong's GATEWAY_SECRET (health checks excepted).
 #   - Free services have no pre-deploy step, so identity runs its migrations when it starts.
 #   - The free database expires after 30 days and has no backups: dev data only.
+#   - Only one free Postgres is allowed, so each service gets its own database inside it
+#     (comms creates its "comms" database on first start).
+#   - RabbitMQ (events between services) is CloudAMQP's free plan: RABBITMQ_URL on identity and
+#     comms. On AWS only that URL changes (Amazon MQ for RabbitMQ).
+#   - Free services sleep after 15 minutes without HTTP traffic. A sleeping comms can't read
+#     RabbitMQ, so identity pings it (WAKE_URLS) when it publishes events; they wait in RabbitMQ.
 
 envVarGroups:
   - name: ryh-shared
@@ -106,6 +112,86 @@ services:
       # cloudinary://<api_key>:<api_secret>@<cloud_name>. Secret: set it in the Render dashboard.
       - key: CLOUDINARY_URL
         sync: false
+      # CloudAMQP's AMQP URL (amqps://…). Secret. identity publishes its events here for comms.
+      - key: RABBITMQ_URL
+        sync: false
+      # Wake comms when events are published (free services sleep when idle).
+      - key: WAKE_URLS
+        value: https://ryh-comms.onrender.com/health/live
+
+  # ── comms: every email, SMS and in-app notification ────────────────────────────────────────
+  - type: web
+    name: ryh-comms
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/comms/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/comms/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+      ignoredPaths:
+        - '**/*.md'
+        - '**/*.test.ts'
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: LOG_LEVEL
+        value: info
+      # One free Postgres: comms uses its own "comms" database in identity's instance, created
+      # on first start, then migrated on every start.
+      - key: COMMS_DATABASE_URL
+        fromDatabase:
+          name: ryh-postgres
+          property: connectionString
+      - key: COMMS_DATABASE_NAME
+        value: comms
+      - key: CREATE_DATABASE_IF_MISSING
+        value: 'true'
+      - key: MIGRATE_ON_START
+        value: 'true'
+      - key: COMMS_DATABASE_SSL
+        value: 'false'
+      # The same CloudAMQP URL as identity. Secret.
+      - key: RABBITMQ_URL
+        sync: false
+      # Checks tokens on the bell endpoints with identity's public keys.
+      - key: JWT_ISSUER
+        value: https://ryh-identity.onrender.com
+      - key: JWT_AUDIENCE
+        value: ryh-api
+      - key: IDENTITY_JWKS_URL
+        value: https://ryh-identity.onrender.com/.well-known/jwks.json
+      - key: APP_URL
+        value: https://ryh-client.onrender.com
+      - fromGroup: ryh-shared
+      - key: CORS_VIA_GATEWAY
+        value: 'true'
+      # Email: printed in the logs until SendGrid is set up (then EMAIL_DRIVER=sendgrid and
+      # SENDGRID_API_KEY). Sign-up codes also stay in identity's logs (DEV_LOG_AUTH_SECRETS).
+      - key: EMAIL_DRIVER
+        value: log
+      - key: EMAIL_FROM
+        value: Reclaim Your Health <hello@reclaimyourhealth.com>
+      # SMS through Twilio (trial: only to verified numbers). Secrets, set in the dashboard.
+      - key: SMS_DRIVER
+        value: twilio
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      # A Twilio phone number (+1…) or a Messaging Service SID (MG…).
+      - key: TWILIO_FROM
+        sync: false
 
   # ── Kong: the API gateway, the URL the frontend calls ──────────────────────────────────────
   - type: web
@@ -128,6 +214,9 @@ services:
       # identity's public URL (free services can't use the private network).
       - key: IDENTITY_URL
         value: https://ryh-identity.onrender.com
+      # comms' public URL (the bell: /v1/notifications).
+      - key: COMMS_URL
+        value: https://ryh-comms.onrender.com
       - fromGroup: ryh-shared
       # Fit Kong into the free instance's 512 MB.
       - key: KONG_NGINX_WORKER_PROCESSES

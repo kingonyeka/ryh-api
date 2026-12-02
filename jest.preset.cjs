@@ -13,4 +13,8 @@ module.exports = {
     global: { branches: 80, functions: 80, lines: 80, statements: 80 },
   },
   clearMocks: true,
+  // Exit as soon as the tests finish, even if a library left a socket or timer open (e.g. an
+  // HTTP keep-alive connection). Without this, one stray handle makes `pnpm test` hang forever
+  // locally and in CI.
+  forceExit: true,
 };

@@ -1,5 +1,5 @@
 import { createTokenVerifier, remoteJwks, type TokenVerifier } from '@ryh/auth';
-import { createDatabase, type Database } from '@ryh/db';
+import { createDatabase, withDatabaseName, type Database } from '@ryh/db';
 import { createLogger, type Logger } from '@ryh/logger';
 import type { AppSettings } from './app';
 import { buildCatalog } from './catalog';
@@ -20,11 +20,17 @@ export interface Container {
   settings: AppSettings;
 }
 
+/** COMMS_DATABASE_URL, pointed at COMMS_DATABASE_NAME when that is set. */
+export const commsDatabaseUrl = (config: CommsConfig) =>
+  config.COMMS_DATABASE_NAME
+    ? withDatabaseName(config.COMMS_DATABASE_URL, config.COMMS_DATABASE_NAME)
+    : config.COMMS_DATABASE_URL;
+
 /** Creates every long-lived object once, at startup. RabbitMQ is connected in main.ts. */
 export function createContainer(config: CommsConfig): Container {
   const logger = createLogger({ service: 'comms', level: config.LOG_LEVEL });
   const database = createDatabase({
-    url: config.COMMS_DATABASE_URL,
+    url: commsDatabaseUrl(config),
     ssl: config.COMMS_DATABASE_SSL,
     schema,
     logger,
