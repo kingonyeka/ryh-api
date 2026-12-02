@@ -86,7 +86,7 @@ flowchart LR
   MQ -. events .-> VID
   VID -. events .-> MQ
 
-  CMS --> TW[Twilio<br/>SendGrid email · SMS]
+  CMS --> TW[Mailpit · Resend · SendGrid<br/>email · Twilio SMS]
   ID -. verify ID tokens .-> GA[Google / Apple]
   VID --> VP[Video provider<br/>upload · encoding · signed playback]
 ```
@@ -195,7 +195,7 @@ sequenceDiagram
   R->>DB: mark as sent
   MQ->>C: deliver (queue comms.events)
   C->>C: already handled? settings, quiet hours → deliveries + inbox
-  C->>C: dispatcher sends the welcome email (SendGrid, or Mailpit locally)
+  C->>C: dispatcher sends the welcome email (Mailpit / Resend / SendGrid)
 ```
 
 - **Transactional outbox.** The event is saved in the **same database transaction** as the
@@ -233,7 +233,7 @@ flowchart LR
   PREF -- email/SMS --> DEL[(deliveries)]
   PREF -- in-app --> BELL[(notifications<br/>the bell)]
   DEL --> DIS[dispatcher<br/>quiet hours · retries]
-  DIS --> SG[SendGrid / Mailpit]
+  DIS --> SG[Mailpit / Resend / SendGrid]
   DIS --> TW[Twilio SMS / logs]
 ```
 
@@ -632,9 +632,14 @@ and `IDENTITY_URL` in `render.yaml` to match.
 - **comms sleeps too.** A sleeping comms can't read RabbitMQ, so identity pings it
   (`WAKE_URLS`) whenever it publishes events. The events wait in RabbitMQ, so the first email or
   text after a quiet spell can take about a minute.
-- **Email on staging is printed in comms' logs** (`EMAIL_DRIVER=log`) until SendGrid is set
-  up. SMS goes through Twilio; a trial account only texts numbers verified in its console.
-  Sign-up codes and links are also printed in identity's logs (`DEV_LOG_AUTH_SECRETS=true`).
+- **Email on staging goes through Resend** (`EMAIL_DRIVER=resend`, `RESEND_API_KEY`): free
+  Render services block SMTP ports, and Resend sends over HTTPS. Its test sender
+  (`onboarding@resend.dev`) only emails your Resend login address; verify a domain in Resend
+  and change `EMAIL_FROM` to email anyone. **SMS on staging is printed in comms' logs**
+  (`SMS_DRIVER=log`). Sign-up codes and links are also printed in identity's logs
+  (`DEV_LOG_AUTH_SECRETS=true`).
+- **Production (AWS):** `EMAIL_DRIVER=sendgrid` + `SENDGRID_API_KEY`, and `SMS_DRIVER=twilio` +
+  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`. No code change.
 - **Before real users:** `NODE_ENV=production`,
   `DEV_LOG_AUTH_SECRETS=false`, paid plans, `preDeployCommand` for migrations and identity as a
   private service.

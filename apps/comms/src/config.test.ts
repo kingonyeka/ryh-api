@@ -25,6 +25,9 @@ describe('comms config', () => {
 
   it('requires each provider’s settings', () => {
     expect(() => loadCommsConfig({ ...validEnv, SMTP_URL: '' })).toThrow(/SMTP_URL/);
+    expect(() => loadCommsConfig({ ...validEnv, EMAIL_DRIVER: 'resend' })).toThrow(
+      /RESEND_API_KEY/,
+    );
     expect(() => loadCommsConfig({ ...validEnv, EMAIL_DRIVER: 'sendgrid' })).toThrow(
       /SENDGRID_API_KEY/,
     );

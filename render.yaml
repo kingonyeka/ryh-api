@@ -176,22 +176,18 @@ services:
       - fromGroup: ryh-shared
       - key: CORS_VIA_GATEWAY
         value: 'true'
-      # Email: printed in the logs until SendGrid is set up (then EMAIL_DRIVER=sendgrid and
-      # SENDGRID_API_KEY). Sign-up codes also stay in identity's logs (DEV_LOG_AUTH_SECRETS).
+      # Email through Resend (free plan blocks SMTP, Resend uses HTTPS). Key: set in the dashboard.
+      # onboarding@resend.dev only emails your Resend login address; verify a domain in Resend
+      # and change EMAIL_FROM to email anyone. Production uses SendGrid (EMAIL_DRIVER=sendgrid).
       - key: EMAIL_DRIVER
-        value: log
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
       - key: EMAIL_FROM
-        value: Reclaim Your Health <hello@reclaimyourhealth.com>
-      # SMS through Twilio (trial: only to verified numbers). Secrets, set in the dashboard.
+        value: Reclaim Your Health <onboarding@resend.dev>
+      # SMS printed in comms' logs. Production uses Twilio: SMS_DRIVER=twilio and TWILIO_*.
       - key: SMS_DRIVER
-        value: twilio
-      - key: TWILIO_ACCOUNT_SID
-        sync: false
-      - key: TWILIO_AUTH_TOKEN
-        sync: false
-      # A Twilio phone number (+1…) or a Messaging Service SID (MG…).
-      - key: TWILIO_FROM
-        sync: false
+        value: log
 
   # ── Kong: the API gateway, the URL the frontend calls ──────────────────────────────────────
   - type: web
