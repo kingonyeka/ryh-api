@@ -1,7 +1,9 @@
 # Reclaim Your Health — API
 
-The backend for **Reclaim Your Health (RYH)**: medical weight-loss consultations, a 12-week
-course, a shop, and the staff admin that runs it all.
+The backend for **Reclaim Your Health (RYH)**: a general wellness platform for anyone who wants
+to feel better, whatever their size. It offers wellness consultations with a dedicated
+consultant, a 12-week coaching program, free and premium videos, a shop, and the admin that
+runs it all.
 
 It is **seven Express microservices** behind a **Kong API gateway**, in one TypeScript monorepo.
 The client web app and the admin web app are separate frontends that only ever talk to Kong.
