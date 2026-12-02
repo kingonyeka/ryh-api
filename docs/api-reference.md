@@ -3,8 +3,8 @@
 Everything the frontend needs to call the API: base URLs, how sign-in and tokens work, every
 endpoint, and every error code.
 
-**Services covered so far:** identity (authentication + account). This file grows with each
-service.
+**Services covered so far:** identity (authentication + account), comms (the notification
+bell) and video (the catalog). This file grows with each service.
 
 ---
 
@@ -23,6 +23,8 @@ service.
    - [Google and Apple](#google-and-apple)
    - [Session](#session)
    - [Account](#account)
+   - [Videos (video service, in progress)](#videos-video-service-in-progress)
+   - [Notifications (the bell)](#notifications-the-bell)
    - [System](#system)
 6. [Error codes](#error-codes)
 7. [Open questions for frontend](#open-questions-for-frontend)
@@ -69,8 +71,9 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
 - **The first request after a quiet spell is slow.** Staging runs on free servers that sleep
   after 15 minutes without traffic; waking takes up to a minute or two. Show a loading state and
   don't use short fetch timeouts. After that, it's normal speed.
-- **No real emails or texts yet.** Sign-up codes, sign-in links and reset links are printed in
-  the backend's logs. Ask the backend team for the code or link when you test. The links point
+- **Emails are real; texts are not yet.** Emails go out through Resend, but until our domain is
+  verified they only reach the team's test inbox. SMS codes are printed in the backend's logs.
+  Ask the backend team for a code or link when you test with your own email or phone. The links point
   to `http://localhost:3000/auth/sign-in-link?token=…` and
   `http://localhost:3000/auth/reset-password?token=…`, so they open in your local app.
 - **Use Chrome for testing.** The API and your app are on different sites, so the refresh
@@ -567,8 +570,8 @@ No body. **204**, and the cookie is cleared. It's safe to call even when already
 ### Account
 
 Profile & settings: Profile, Notifications and Security tabs. Every endpoint needs
-`Authorization: Bearer`. Payments & receipts come from the commerce service, and the bell's
-notification list from the comms service. Neither is built yet.
+`Authorization: Bearer`. Payments & receipts will come from the commerce service (not built
+yet). The bell's list is under [Notifications](#notifications-the-bell).
 
 #### `GET /v1/account/me` 🔑
 
@@ -702,7 +705,8 @@ minutes, can be resent after 30 seconds, and stop working after 5 wrong tries.
 | 429    | `too_many_attempts`           | 5 wrong codes: send a new code              |
 | 404    | `no_pending_change`           | No code was sent, or it was already used    |
 
-On staging, codes appear in identity's Render logs until the comms service sends them.
+On staging, codes sent by email arrive by email; codes sent by SMS are printed in comms' Render
+logs.
 
 #### `POST /v1/account/password` 🔑
 
