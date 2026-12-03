@@ -29,24 +29,24 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                           | Status                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Monorepo tooling               | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                  |
-| Local infrastructure           | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                      |
-| Shared packages                | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                   |
-| **identity** — auth            | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                   |
-| identity — account             | ✅ Profile, photo, email/phone change, password, notifications                                     |
-| identity — staff & roles       | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                |
-| Kong API gateway               | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                     |
-| **comms**                      | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                     |
-| **video**                      | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                               |
-| **commerce**                   | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds       |
-| **consultation** — assessment  | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers |
-| consultation — booking         | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite       |
-| consultation — visits, reports | ⏳ Next: Daily.co calls, waiting room, reschedule/cancel, reports                                  |
-| learning, platform             | ⏳ Planned                                                                                         |
-| Render staging                 | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs             |
-| Photo storage                  | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                  |
+| Part                           | Status                                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Monorepo tooling               | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                   |
+| Local infrastructure           | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                       |
+| Shared packages                | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                    |
+| **identity** — auth            | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                    |
+| identity — account             | ✅ Profile, photo, email/phone change, password, notifications                                      |
+| identity — staff & roles       | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                 |
+| Kong API gateway               | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                      |
+| **comms**                      | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                      |
+| **video**                      | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                                |
+| **commerce**                   | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds |
+| **consultation** — assessment  | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers  |
+| consultation — booking         | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite        |
+| consultation — visits, reports | ⏳ Next: Daily.co calls, waiting room, reschedule/cancel, reports                                   |
+| learning, platform             | ⏳ Planned                                                                                          |
+| Render staging                 | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs              |
+| Photo storage                  | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                   |
 
 ---
 

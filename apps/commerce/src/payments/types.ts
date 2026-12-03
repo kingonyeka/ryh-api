@@ -9,6 +9,7 @@ export interface CheckoutRequest {
   email: string;
   /** Shown on the checkout page, e.g. "12-week program · installment 1 of 3". */
   description: string;
+  /** Where the member lands after paying (Stripe embedded: after the form completes). */
   successUrl: string;
   cancelUrl: string;
   expiresAt: Date;
@@ -18,7 +19,14 @@ export interface CheckoutRequest {
 export interface CheckoutSession {
   /** The provider's ID for the checkout (Stripe session ID; Paystack: our reference). */
   providerCheckoutId: string;
-  checkoutUrl: string;
+  /**
+   * embedded: the app mounts the provider's form in its own page with `clientSecret`
+   * (Stripe Embedded Checkout). redirect: the app sends the member to `checkoutUrl`.
+   */
+  mode: 'embedded' | 'redirect';
+  checkoutUrl: string | null;
+  /** Stripe's client secret (embedded), or Paystack's access code (Paystack Popup). */
+  clientSecret: string | null;
 }
 
 /** What a provider says about a payment, from a webhook or when we ask directly. */

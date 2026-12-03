@@ -24,6 +24,35 @@ const urlList = z
   )
   .pipe(z.array(z.url()));
 
+const PAYSTACK_CURRENCIES = ['NGN', 'GHS', 'KES', 'ZAR'] as const;
+
+/** "NG:NGN,GH:GHS" → { NG: 'NGN', GH: 'GHS' }: who pays with Paystack, and in what currency. */
+const countryCurrencies = z
+  .string()
+  .default('NG:NGN')
+  .transform((value, ctx) => {
+    const map: Record<string, (typeof PAYSTACK_CURRENCIES)[number]> = {};
+    for (const pair of value
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)) {
+      const [country, currency] = pair.split(':').map((p) => p.trim().toUpperCase());
+      if (
+        !country ||
+        !/^[A-Z]{2}$/.test(country) ||
+        !PAYSTACK_CURRENCIES.includes(currency as never)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `"${pair}": use COUNTRY:CURRENCY, e.g. NG:NGN (currencies: ${PAYSTACK_CURRENCIES.join(', ')})`,
+        });
+        return z.NEVER;
+      }
+      map[country] = currency as (typeof PAYSTACK_CURRENCIES)[number];
+    }
+    return map;
+  });
+
 /** Every setting the commerce service reads. It refuses to start if any is missing or invalid. */
 export const commerceEnvSchema = baseEnvSchema
   .extend({
@@ -72,7 +101,14 @@ export const commerceEnvSchema = baseEnvSchema
      *   off       this currency can't be bought
      */
     PAYMENT_PROVIDER_USD: z.enum(['stripe', 'fake', 'off']).default('stripe'),
+    /** The Paystack currencies (NGN, and GHS/KES/ZAR if listed in PAYSTACK_COUNTRIES). */
     PAYMENT_PROVIDER_NGN: z.enum(['paystack', 'fake', 'off']).default('paystack'),
+    /**
+     * African countries that pay with Paystack, in their own currency: `NG:NGN,GH:GHS,KE:KES,ZA:ZAR`.
+     * Everyone else pays in USD with Stripe. A product without a price in that currency is sold
+     * in USD.
+     */
+    PAYSTACK_COUNTRIES: countryCurrencies,
     /** Must be true to use the fake provider when NODE_ENV=production (e.g. staging). */
     ALLOW_FAKE_PAYMENTS: flag(false),
 
@@ -80,6 +116,10 @@ export const commerceEnvSchema = baseEnvSchema
     STRIPE_SECRET_KEY: optionalText(),
     /** Stripe: Developers → Webhooks → your endpoint → Signing secret (whsec_…). Secret. */
     STRIPE_WEBHOOK_SECRET: optionalText(),
+    /** Stripe: Developers → API keys (pk_test_… / pk_live_…). Not secret: the app mounts with it. */
+    STRIPE_PUBLISHABLE_KEY: optionalText(),
+    /** embedded_page: the card form inside our page (default); hosted_page: Stripe's own page. */
+    STRIPE_CHECKOUT_UI: z.enum(['embedded_page', 'hosted_page']).default('embedded_page'),
     /** Paystack: Settings → API Keys & Webhooks (sk_test_… / sk_live_…). Also signs webhooks. */
     PAYSTACK_SECRET_KEY: optionalText(),
 
@@ -89,6 +129,8 @@ export const commerceEnvSchema = baseEnvSchema
     INSTALLMENT_INTERVAL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     INSTALLMENT_REMINDER_DAYS: z.coerce.number().int().min(0).max(30).default(3),
     INSTALLMENT_GRACE_DAYS: z.coerce.number().int().min(0).max(60).default(3),
+    /** How long a credit (e.g. the consultation fee toward the program) can be used. */
+    CREDIT_VALID_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
     /** Add the sample products at start-up if missing (staging, where you can't run `seed`). */
     SEED_SAMPLE_PRODUCTS: flag(false),
     /** How often background jobs run (expiry, reconciliation, reminders). */
@@ -101,6 +143,9 @@ export const commerceEnvSchema = baseEnvSchema
       if (!env.STRIPE_SECRET_KEY) issue('STRIPE_SECRET_KEY', 'is required when USD uses stripe');
       if (!env.STRIPE_WEBHOOK_SECRET) {
         issue('STRIPE_WEBHOOK_SECRET', 'is required when USD uses stripe');
+      }
+      if (env.STRIPE_CHECKOUT_UI === 'embedded_page' && !env.STRIPE_PUBLISHABLE_KEY) {
+        issue('STRIPE_PUBLISHABLE_KEY', 'is required for embedded checkout');
       }
     }
     if (env.PAYMENT_PROVIDER_NGN === 'paystack' && !env.PAYSTACK_SECRET_KEY) {

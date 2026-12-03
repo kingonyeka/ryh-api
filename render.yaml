@@ -257,8 +257,12 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
       - key: PAYSTACK_SECRET_KEY
         sync: false
+      - key: PAYSTACK_COUNTRIES
+        value: NG:NGN
 
   # ── comms: every email, SMS and in-app notification ────────────────────────────────────────
   - type: web

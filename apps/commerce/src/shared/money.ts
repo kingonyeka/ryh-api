@@ -9,7 +9,13 @@ export function splitAmount(total: number, parts: number): number[] {
   return Array.from({ length: parts }, (_, i) => (i === 0 ? total - base * (parts - 1) : base));
 }
 
-const DECIMALS = { USD: 2, NGN: 2 } as const;
+const DECIMALS = { USD: 2, NGN: 2, GHS: 2, KES: 2, ZAR: 2 } as const;
+
+/**
+ * The smallest charge the providers accept (Stripe: $0.50; Paystack: about ₦50 / GH₵1 / KSh50 /
+ * R5, with a margin). A credit never brings a payment below this.
+ */
+export const MIN_CHARGE = { USD: 50, NGN: 10_000, GHS: 100, KES: 5_000, ZAR: 500 } as const;
 
 /** 123456 USD → "$1,234.56"; 500000 NGN → "₦5,000.00". */
 export function formatMoney(amount: number, currency: keyof typeof DECIMALS): string {

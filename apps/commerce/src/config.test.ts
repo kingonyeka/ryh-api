@@ -37,6 +37,7 @@ describe('commerce config', () => {
         PAYMENT_PROVIDER_USD: 'stripe',
         STRIPE_SECRET_KEY: 'sk_test_x',
         STRIPE_WEBHOOK_SECRET: 'whsec_x',
+        STRIPE_PUBLISHABLE_KEY: 'pk_test_x',
         PAYMENT_PROVIDER_NGN: 'off',
       }).PAYMENT_PROVIDER_NGN,
     ).toBe('off');

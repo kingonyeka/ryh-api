@@ -16,6 +16,8 @@ export const SAMPLE_PRODUCTS: (ProductInput & { slug: string })[] = [
     refId: 'fit-consultation',
     name: 'Metabolic Reset Fit Consultation',
     description: 'A 30-minute video call to check whether the 12-week Reset fits you.',
+    // The fee counts toward the 12-week Reset if they go on to join.
+    creditFor: ['12-week-reset'],
     prices: [
       { currency: 'USD', unitAmount: 14900, maxInstallments: 1 },
       { currency: 'NGN', unitAmount: 7_500_000, maxInstallments: 1 },
@@ -41,8 +43,14 @@ export const SAMPLE_PRODUCTS: (ProductInput & { slug: string })[] = [
     description:
       'Weekly live sessions with Dr. Dieter and a small group, plus the Complete Course.',
     prices: [
-      { currency: 'USD', unitAmount: 149700, maxInstallments: 3 },
-      { currency: 'NGN', unitAmount: 75_000_000, maxInstallments: 3 },
+      // $1,497 in full, or 3 × $549.
+      { currency: 'USD', unitAmount: 149700, maxInstallments: 3, installmentAmount: 54900 },
+      {
+        currency: 'NGN',
+        unitAmount: 75_000_000,
+        maxInstallments: 3,
+        installmentAmount: 27_500_000,
+      },
     ],
   },
   {

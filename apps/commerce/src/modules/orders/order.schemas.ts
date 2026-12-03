@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import { CURRENCIES } from '../../db/schema';
+
+const country = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{2}$/, 'Use a two-letter country code, e.g. NG')
+  .transform((v) => v.toUpperCase());
 
 const metadata = z
   .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/), z.string().max(200))
@@ -6,7 +13,12 @@ const metadata = z
   .optional();
 
 export const checkoutSchema = z.object({
-  currency: z.enum(['USD', 'NGN']),
+  /** Leave out to choose by `country`. */
+  currency: z.enum(CURRENCIES).optional(),
+  /** Where the buyer is: African countries we serve pay with Paystack, everyone else USD. */
+  country: country.optional(),
+  /** Use the member's credits (default true). */
+  useCredit: z.boolean().default(true),
   items: z
     .array(
       z.object({
@@ -36,6 +48,18 @@ export const checkoutSchema = z.object({
         ),
     })
     .optional(),
+});
+
+/** GET /v1/checkout/quote?productId=…&installments=3&country=NG */
+export const quoteSchema = z.object({
+  productId: z.uuid(),
+  installments: z.coerce.number().int().min(1).max(12).default(1),
+  currency: z.enum(CURRENCIES).optional(),
+  country: country.optional(),
+  useCredit: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
 });
 
 export const orderListSchema = z.object({

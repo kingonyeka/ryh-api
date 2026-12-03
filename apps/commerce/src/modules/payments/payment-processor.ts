@@ -17,6 +17,7 @@ import type { PaymentOutcome } from '../../payments/types';
 import { CommerceEvents } from '../../shared/events';
 import { addDays } from '../../shared/money';
 import { enqueueEvent, type Db } from '../../shared/outbox';
+import type { CreditService } from '../credits/credit.service';
 import { orderEventPayload } from '../orders/order-view';
 
 type Tx = Parameters<Parameters<NodePgDatabase<CommerceSchema>['transaction']>[0]>[0];
@@ -35,6 +36,7 @@ export class PaymentProcessor {
     private readonly db: NodePgDatabase<CommerceSchema>,
     private readonly logger: Logger,
     private readonly settings: ProcessorSettings,
+    private readonly credits?: CreditService,
   ) {}
 
   async apply(
@@ -151,6 +153,12 @@ export class PaymentProcessor {
         .where(eq(orders.id, order.id))
         .returning();
 
+      if (firstPayment && this.credits) {
+        // Credits used on this order are spent; credits it earns (consultation fee) are given.
+        await this.credits.applyFor(tx, order.id);
+        await this.credits.grantFromOrder(tx, updated!);
+      }
+
       const lines = await tx.select().from(orderLines).where(eq(orderLines.orderId, order.id));
       const event = orderEventPayload(updated!, lines);
       const part = parts.find((p) => p.id === payment.installmentId)!;
@@ -229,6 +237,8 @@ export class PaymentProcessor {
       )
       .returning();
     if (!updated) return undefined;
+    // Credits reserved at checkout go back to the member.
+    await this.credits?.releaseFor(tx, order.id);
     await tx
       .update(payments)
       .set({ status: 'cancelled' })
@@ -274,6 +284,11 @@ export class PaymentProcessor {
         .set({ amountRefunded, ...(full ? { status: 'refunded' as const } : {}) })
         .where(eq(orders.id, order.id))
         .returning();
+      if (full && this.credits) {
+        // Money back: credits used on it return; credits it earned are taken back.
+        await this.credits.releaseFor(tx, order.id);
+        await this.credits.revokeFromOrder(tx, order.id);
+      }
       if (full) {
         await tx
           .update(installments)

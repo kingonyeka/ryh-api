@@ -2,7 +2,7 @@ import { fakeFetch, paystackSignature, stripeSignatureAt } from '../test/helpers
 import { FakeDriver, signFakeWebhook } from './fake';
 import { PaystackDriver } from './paystack';
 import { createProviders } from './providers';
-import { StripeDriver } from './stripe';
+import { STRIPE_API_VERSION, StripeDriver } from './stripe';
 import { ProviderError } from './types';
 
 const NOW = 1_800_000_000_000;
@@ -24,7 +24,10 @@ const stripeSignature = (body: string, secret = 'whsec_test', t = NOW / 1000) =>
 describe('Stripe', () => {
   const make = () => {
     const fetch = fakeFetch();
-    return { fetch, stripe: new StripeDriver('sk_test', 'whsec_test', fetch.fn, () => NOW) };
+    return {
+      fetch,
+      stripe: new StripeDriver('sk_test', 'whsec_test', fetch.fn, () => NOW, 'hosted_page'),
+    };
   };
 
   it('creates a hosted checkout session (form-encoded, idempotent)', async () => {
@@ -32,16 +35,21 @@ describe('Stripe', () => {
     fetch.reply(200, { id: 'cs_1', url: 'https://checkout.stripe.com/c/cs_1' });
     expect(await stripe.createCheckout(request)).toEqual({
       providerCheckoutId: 'cs_1',
+      mode: 'redirect',
       checkoutUrl: 'https://checkout.stripe.com/c/cs_1',
+      clientSecret: null,
     });
     const { url, init } = fetch.calls[0]!;
     expect(url).toBe('https://api.stripe.com/v1/checkout/sessions');
     const headers = init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer sk_test');
     expect(headers['Idempotency-Key']).toBe('checkout-PAY-ABC');
+    expect(headers['Stripe-Version']).toBe(STRIPE_API_VERSION);
     const form = new URLSearchParams(init.body as string);
     expect(Object.fromEntries(form)).toMatchObject({
       mode: 'payment',
+      ui_mode: 'hosted_page',
+      success_url: 'https://app.test/checkout/complete?order=o1',
       customer_email: 'lee@example.com',
       client_reference_id: 'PAY-ABC',
       'line_items[0][price_data][currency]': 'usd',
@@ -51,6 +59,27 @@ describe('Stripe', () => {
     });
     // At least 31 minutes ahead (Stripe's minimum is 30).
     expect(Number(form.get('expires_at'))).toBe(NOW / 1000 + 31 * 60);
+  });
+
+  it('creates an embedded checkout session (client secret, return URL)', async () => {
+    const fetch = fakeFetch();
+    const stripe = new StripeDriver('sk_test', 'whsec_test', fetch.fn, () => NOW);
+    fetch.reply(200, { id: 'cs_2', client_secret: 'cs_2_secret_x', url: null });
+    expect(await stripe.createCheckout(request)).toEqual({
+      providerCheckoutId: 'cs_2',
+      mode: 'embedded',
+      checkoutUrl: null,
+      clientSecret: 'cs_2_secret_x',
+    });
+    const form = Object.fromEntries(new URLSearchParams(fetch.calls[0]!.init.body as string));
+    expect(form).toMatchObject({
+      ui_mode: 'embedded_page',
+      return_url: 'https://app.test/checkout/complete?order=o1',
+    });
+    expect(form.success_url).toBeUndefined();
+    expect(form.cancel_url).toBeUndefined();
+    fetch.reply(200, { id: 'cs_3', client_secret: null });
+    await expect(stripe.createCheckout(request)).rejects.toThrow(/client secret/);
   });
 
   it('reports errors, and whether to retry', async () => {
@@ -204,6 +233,8 @@ describe('Paystack', () => {
     });
     expect(await paystack.createCheckout({ ...request, currency: 'NGN' })).toEqual({
       providerCheckoutId: 'PAY-ABC',
+      mode: 'redirect',
+      clientSecret: null,
       checkoutUrl: 'https://checkout.paystack.com/abc',
     });
     const { url, init } = fetch.calls[0]!;
@@ -337,6 +368,30 @@ describe('fake provider and wiring', () => {
       providerRefundId: 'fake_refund_r1',
       status: 'succeeded',
     });
+  });
+
+  it('routes African countries to Paystack in their currency, everyone else to USD', () => {
+    const providers = createProviders({
+      PAYMENT_PROVIDER_USD: 'stripe',
+      PAYMENT_PROVIDER_NGN: 'paystack',
+      STRIPE_SECRET_KEY: 'sk',
+      STRIPE_WEBHOOK_SECRET: 'wh',
+      STRIPE_PUBLISHABLE_KEY: 'pk_test',
+      PAYSTACK_SECRET_KEY: 'sk_ps',
+      PAYSTACK_COUNTRIES: { NG: 'NGN', GH: 'GHS' },
+      PUBLIC_API_URL: 'http://localhost:8000',
+    });
+    expect(providers.currencies()).toEqual(['GHS', 'NGN', 'USD']);
+    expect(providers.currenciesFor('ng')).toEqual(['NGN', 'USD']);
+    expect(providers.currenciesFor('GH')).toEqual(['GHS', 'USD']);
+    expect(providers.currenciesFor('KE')).toEqual(['USD']);
+    expect(providers.currenciesFor(undefined)).toEqual(['USD']);
+    expect(providers.route('gh', 'GHS')).toEqual({
+      country: 'GH',
+      currency: 'GHS',
+      provider: 'paystack',
+    });
+    expect(providers.stripePublishableKey).toBe('pk_test');
   });
 
   it('picks a driver per currency', () => {

@@ -35,32 +35,34 @@ same database and can race the job tests.
 ```
 src/
   payments/             one driver per provider, same interface (PaymentDriver)
-    stripe.ts             Checkout Sessions, signature check (Stripe-Signature, 5-minute window)
+    stripe.ts             Embedded Checkout (or hosted) sessions, pinned API version, signature check
     paystack.ts           transaction/initialize + verify, signature check (x-paystack-signature)
     fake.ts               the test provider (local, tests, staging before keys)
-    providers.ts          currency → driver
+    providers.ts          country → currency → driver (PAYSTACK_COUNTRIES)
   shared/
     idempotency.ts        Idempotency-Key handling (replay, 409 in progress, 422 reused)
-    money.ts              splitting into installments, formatting (₦, $)
+    money.ts              splitting into installments, minimum charges, formatting (₦, $)
     outbox.ts, events.ts  events saved in the same transaction as the change
   modules/
-    products/           catalog, prices per currency, sample products
+    products/           catalog, prices per currency, payment plans, sample products
+    credits/            credits: earned, reserved at checkout, applied, released, revoked
     orders/             checkout, pay an installment, cancel, history, receipts
     payments/           webhooks, applying a payment, reconciliation, refunds
-    admin/              orders (search, summary, sync, refund, cancel), products, prices
+    admin/              orders (search, summary, sync, refund, cancel), products, prices, credits
     jobs/               expire checkouts, re-check stale payments, reminders, overdue, clean-up
     dev/                the fake provider's checkout page
   db/schema.ts          products, prices, orders, order_lines, installments, payments, refunds,
-                        idempotency_keys, webhook_events, outbox_messages
+                        credits, credit_redemptions, idempotency_keys, webhook_events, outbox
 ```
 
 ## How a payment works
 
 1. `POST /v1/checkout` (with an `Idempotency-Key`) creates, in **one transaction**: the order,
    its lines (price copied, so later price changes don't affect it), its installments and a
-   `pending` payment. Then it asks the provider for a hosted checkout and returns its URL.
-2. The member pays on Stripe's or Paystack's page and comes back to
-   `APP_URL/checkout/complete?order=…`. That page calls `POST /v1/orders/:id/sync`.
+   `pending` payment. Then it asks the provider for a checkout: Stripe returns a client secret
+   for **Embedded Checkout** (the form inside our page); Paystack a page URL (and access code).
+2. The member pays and lands on `APP_URL/checkout/complete?order=…`. That page calls
+   `POST /v1/orders/:id/sync`.
 3. The provider sends a signed webhook to `/v1/webhooks/stripe` or `/v1/webhooks/paystack`.
 4. Either way, commerce **re-fetches the payment from the provider**, checks the amount and
    currency, then applies it under a row lock (`SELECT … FOR UPDATE`): the payment gets a
@@ -106,6 +108,30 @@ Paying in full skips `active`: one payment takes the order straight to `paid`.
 - Members pay with `POST /v1/orders/:id/installments/:n/pay`, in order. Cards aren't charged
   automatically yet (that needs saved cards: a later step).
 
+### Where people pay, and in what
+
+`country` at checkout (or the quote) picks the currency: a country in `PAYSTACK_COUNTRIES`
+(default `NG:NGN`; add `GH:GHS,KE:KES,ZA:ZAR` once those products have prices) pays in its own
+currency through Paystack; everyone else in USD through Stripe. A product with no local price is
+sold in USD. `currency` still forces one.
+
+### Payment plans
+
+A price can offer installments two ways: split evenly (`maxInstallments: 3`), or a fixed amount
+per payment (`installmentAmount: 54900` → "3 payments of $549", $1,647 in all, as in the designs;
+then only 1 or 3 payments). `GET /v1/products/:slug` lists both as `plans`.
+
+### Credits
+
+- A product with `creditFor: ['12-week-reset']` (the Fit Consultation) gives its buyer a credit
+  of what they paid when the order is confirmed (guests: when their account is linked). Valid
+  `CREDIT_VALID_DAYS` (90). Staff can also give one (goodwill) or take one back.
+- At checkout, usable credits (same currency, for one of the products, not expired) are
+  **reserved** under a row lock and taken off the **first payment**, never below the provider's
+  minimum charge. `useCredit: false` keeps them.
+- Paid → `applied`. Order cancelled or expired → released. Order fully refunded → released, and
+  credits _it_ earned are revoked. A job marks old credits `expired`.
+
 ## Events
 
 All carry the order: `orderId`, `reference`, `userId`, `email`, `status`, `currency`, `total`,
@@ -142,6 +168,10 @@ metadata }]`. Payment, installment and refund events add their own fields.
 | `PAYMENT_PROVIDER_NGN`                               | `paystack`              | `paystack`, `fake` or `off`                    |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`         | —                       | required when USD uses Stripe                  |
 | `PAYSTACK_SECRET_KEY`                                | —                       | required when NGN uses Paystack                |
+| `STRIPE_PUBLISHABLE_KEY`                             | —                       | `pk_…`, required for the embedded form         |
+| `STRIPE_CHECKOUT_UI`                                 | `embedded_page`         | or `hosted_page` (Stripe's own page)           |
+| `PAYSTACK_COUNTRIES`                                 | `NG:NGN`                | African countries paying with Paystack         |
+| `CREDIT_VALID_DAYS`                                  | `90`                    | how long a credit lasts                        |
 | `ALLOW_FAKE_PAYMENTS`                                | `false`                 | `fake` is refused in production unless `true`  |
 | `APP_URL`                                            | —                       | where members come back after paying           |
 | `PUBLIC_API_URL`                                     | `http://localhost:8000` | the gateway (links on the fake checkout page)  |

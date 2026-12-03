@@ -31,7 +31,9 @@ describe('GET /v1/products', () => {
     expect(all.body.products).toEqual([
       expect.objectContaining({
         id: product.id,
-        prices: [{ currency: 'USD', unitAmount: 10000, maxInstallments: 3 }],
+        prices: [
+          expect.objectContaining({ currency: 'USD', unitAmount: 10000, maxInstallments: 3 }),
+        ],
       }),
     ]);
     const naira = await request(app)

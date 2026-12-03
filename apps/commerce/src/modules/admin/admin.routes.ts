@@ -12,10 +12,13 @@ import type { CommerceSchema } from '../../db/schema';
 import { idempotencyKeyOf, withIdempotency } from '../../shared/idempotency';
 import { orderParamsSchema } from '../orders/order.schemas';
 import type { ProductService } from '../products/product.service';
+import type { CreditService } from '../credits/credit.service';
 import {
   adminOrderListSchema,
   cancelSchema,
   createProductSchema,
+  creditListSchema,
+  grantCreditSchema,
   priceParamsSchema,
   refundSchema,
   setPriceSchema,
@@ -29,13 +32,37 @@ export function adminRouter(deps: {
   verifier: TokenVerifier;
   orders: AdminOrdersService;
   products: ProductService;
+  credits?: CreditService | undefined;
 }): Router {
-  const { db, verifier, orders, products } = deps;
+  const { db, verifier, orders, products, credits } = deps;
   const router = Router();
-  for (const path of ['/v1/admin/orders', '/v1/admin/products']) {
+  for (const path of ['/v1/admin/orders', '/v1/admin/products', '/v1/admin/credits']) {
     router.use(path, authenticate(verifier), requireActorType('staff'));
   }
   const can = (permission: string): RequestHandler => requirePermission(permission);
+
+  // ── Credits ──
+  if (credits) {
+    /** GET /v1/admin/credits?userId= — a member's credits, all of them (used, expired too). */
+    router.get('/v1/admin/credits', can('orders:read'), async (req, res) => {
+      const { userId } = parse(creditListSchema, req.query);
+      res.json({ credits: await credits.listForUser(userId, true) });
+    });
+
+    /** POST /v1/admin/credits — goodwill credit (e.g. after a missed call). */
+    router.post('/v1/admin/credits', can('orders:refund'), async (req, res) => {
+      const input = parse(grantCreditSchema, req.body);
+      res
+        .status(201)
+        .json({ credit: await credits.grant({ ...input, grantedById: getPrincipal(req).id }) });
+    });
+
+    /** DELETE /v1/admin/credits/:id — take back what's left of a credit. */
+    router.delete('/v1/admin/credits/:id', can('orders:refund'), async (req, res) => {
+      const { id } = parse(orderParamsSchema, req.params);
+      res.json({ credit: await credits.revoke(id) });
+    });
+  }
 
   // ── Orders ──
   router.get('/v1/admin/orders', can('orders:read'), async (req, res) => {

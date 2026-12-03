@@ -204,12 +204,16 @@ services:
       # The shop, orders, receipts, the admin side, provider webhooks and the test checkout page.
       - name: commerce
         paths:
+          # Prices and the Stripe key: called on every product page, so the normal limits.
+          - ~/v1/checkout/(quote|config)$
           - /v1/products
+          - /v1/credits
           - /v1/orders
           - /v1/webhooks
           - /v1/dev/checkout
           - /v1/admin/orders
           - /v1/admin/products
+          - /v1/admin/credits
         strip_path: false
 
 routes:

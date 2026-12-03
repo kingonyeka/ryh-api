@@ -15,6 +15,13 @@
       "when": 1796318201663,
       "tag": "0001_guest_checkout",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796320227331,
+      "tag": "0002_pricing_credits",
+      "breakpoints": true
     }
   ]
 }

@@ -47,6 +47,7 @@ export function createContainer(config: CommerceConfig): Container {
     installmentReminderDays: config.INSTALLMENT_REMINDER_DAYS,
     installmentGraceDays: config.INSTALLMENT_GRACE_DAYS,
     jobsIntervalMs: config.JOBS_INTERVAL_MS,
+    creditValidDays: config.CREDIT_VALID_DAYS,
   };
   return { config, logger, database, verifier, providers, settings };
 }

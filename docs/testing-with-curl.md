@@ -416,6 +416,11 @@ curl "$API/v1/products"
 curl "$API/v1/products/12-week-reset"
 PRODUCT=paste-the-id
 
+# The price for where you are: naira for Nigeria, USD elsewhere; 3 × $549; credits (signed in)
+curl "$API/v1/checkout/quote?productId=$PRODUCT&country=NG"
+curl "$API/v1/checkout/quote?productId=$PRODUCT&country=US&installments=3" -H "Authorization: Bearer $TOKEN"
+curl "$API/v1/credits" -H "Authorization: Bearer $TOKEN"          # e.g. $149 from a Fit Consultation
+
 # Checkout: 3 installments in naira. A new Idempotency-Key per click; resend the same one to retry.
 KEY=$(node -p 'crypto.randomUUID()')
 curl -X POST "$API/v1/checkout" -H "Authorization: Bearer $TOKEN" \
