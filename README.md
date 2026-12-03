@@ -29,23 +29,24 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                            | Status                                                                                             |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Monorepo tooling                | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                  |
-| Local infrastructure            | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                      |
-| Shared packages                 | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                   |
-| **identity** — auth             | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                   |
-| identity — account              | ✅ Profile, photo, email/phone change, password, notifications                                     |
-| identity — staff & roles        | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                |
-| Kong API gateway                | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                     |
-| **comms**                       | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                     |
-| **video**                       | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                               |
-| **commerce**                    | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds       |
-| **consultation** — assessment   | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers |
-| consultation — bookings, visits | ⏳ Next: booking, guest checkout, Daily.co calls, reports                                          |
-| learning, platform              | ⏳ Planned                                                                                         |
-| Render staging                  | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs             |
-| Photo storage                   | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                  |
+| Part                           | Status                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Monorepo tooling               | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                  |
+| Local infrastructure           | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                      |
+| Shared packages                | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                   |
+| **identity** — auth            | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                   |
+| identity — account             | ✅ Profile, photo, email/phone change, password, notifications                                     |
+| identity — staff & roles       | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                |
+| Kong API gateway               | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                     |
+| **comms**                      | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                     |
+| **video**                      | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                               |
+| **commerce**                   | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds       |
+| **consultation** — assessment  | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers |
+| consultation — booking         | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite       |
+| consultation — visits, reports | ⏳ Next: Daily.co calls, waiting room, reschedule/cancel, reports                                  |
+| learning, platform             | ⏳ Planned                                                                                         |
+| Render staging                 | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs             |
+| Photo storage                  | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                  |
 
 ---
 
@@ -272,6 +273,13 @@ Consultation's events:
 | `consultation.assessment.submitted.v1`    | The online half was submitted (preliminary) | (dashboard, analytics)         |
 | `consultation.assessment.completed.v1`    | Dr. Dieter completed it after the call      | (reports)                      |
 | `consultation.profile.email_requested.v1` | "Email my profile"                          | comms: the profile email + PDF |
+| `consultation.booking.confirmed.v1`       | Paid: the booking is confirmed              | comms: "You're booked" + ICS   |
+| `consultation.booking.cancelled.v1`       | Order cancelled or refunded                 | comms: "Booking cancelled"     |
+| `consultation.booking.conflict.v1`        | Paid after the hold ran out, time taken     | comms: "Find you a new time"   |
+
+Identity's guest events: `identity.guest.provisioned.v1` (account made from a guest order, with
+the sign-in link: commerce, consultation and comms react) and
+`identity.sign_in_code.requested.v1` (comms: the code by text or email).
 
 ### How comms sends a notification
 
@@ -458,7 +466,7 @@ sequenceDiagram
 
 Details: [`apps/consultation/README.md`](apps/consultation/README.md).
 
-### ⏳ Book and pay for a consultation (how the services will work together)
+### ✅ Book and pay for a consultation (guest)
 
 ```mermaid
 sequenceDiagram
@@ -467,21 +475,23 @@ sequenceDiagram
   participant CO as commerce
   participant MQ as RabbitMQ
   participant CM as comms
-  B->>CA: POST /v1/consultations (slot, intake) — token checked locally
-  CA->>CA: hold the slot (status: pending_payment)
-  CA-->>B: 201 {consultationId}
-  B->>CO: POST /v1/checkout {consultationId}
-  CO-->>B: payment session
+  participant ID as identity
+  B->>CA: POST /v1/bookings (time) → held 10 min + guestToken
+  B->>CA: PUT /v1/bookings/:id/details → checkout payload
+  B->>CO: POST /v1/checkout (bookingId in metadata, guest details)
   Note over CO: payment provider confirms (webhook)
-  CO-->>MQ: commerce.order.confirmed.v1
-  MQ->>CA: confirm the consultation
-  MQ->>CM: send the receipt
-  CA-->>MQ: consultation.booking.confirmed.v1
-  MQ->>CM: send the confirmation email + SMS
+  CO-->>MQ: commerce.order.confirmed.v1 (no user yet)
+  MQ->>CA: confirm the booking
+  MQ->>ID: create the account + sign-in link
+  ID-->>MQ: identity.guest.provisioned.v1
+  MQ->>CO: order → account
+  MQ->>CA: booking + assessment → account
+  MQ->>CM: "You're booked — sign in" + calendar invite
+  B->>ID: POST /v1/auth/booking-link → code (text or email) → confirm (+ password)
 ```
 
-_Commerce is built; consultation is next. The consultation ID travels as checkout item
-`metadata` (e.g. `{ "bookingId": "…" }`) and comes back in the event's `lines`._
+_Members skip the identity steps and get "You're booked" with the invite. The booking ID travels
+as checkout item `metadata` and comes back in the event's `lines`._
 
 ### ⏳ Buy and watch a premium video
 

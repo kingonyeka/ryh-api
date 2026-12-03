@@ -5,6 +5,7 @@ import { createApp, createServices } from './app';
 import { loadConsultationConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import { ConsumedEvents } from './shared/events';
 
 async function main() {
   const config = loadConsultationConfig();
@@ -43,6 +44,17 @@ async function main() {
 
   const services = createServices(container);
   services.jobs.start();
+
+  // Events in: payments (commerce) and accounts created for guests (identity).
+  if (bus) {
+    await bus.subscribe({
+      queue: 'consultation.events',
+      eventTypes: Object.values(ConsumedEvents),
+      handler: async (event) => {
+        await services.events.handle(event);
+      },
+    });
+  }
   logger.info('consultation is ready');
 
   const app = createApp(container, services);

@@ -367,6 +367,44 @@ curl -X PUT "$API/v1/admin/assessments/$A/answers/readiness" -H "Authorization: 
 curl -X POST "$API/v1/admin/assessments/$A/complete" -H "Authorization: Bearer $STAFF_TOKEN"
 ```
 
+### Booking a consultation (guest, start to finish)
+
+```bash
+# Types and Dr. Dieter's free times, labelled in your time zone
+curl "$API/v1/consultations/types"
+curl "$API/v1/consultations/availability?visitType=fit&days=7&timeZone=Africa/Lagos"
+SLOT=paste-a-startsAt-with-available-true
+
+# Hold it (10 minutes) → keep the guestToken
+curl -X POST "$API/v1/bookings" -H 'Content-Type: application/json' \
+  -d "{\"visitType\":\"fit\",\"startsAt\":\"$SLOT\",\"timeZone\":\"Africa/Lagos\"}"
+B=paste-booking.id
+BH="X-Booking-Token: paste-guestToken"
+
+# Your details → the checkout payload
+curl -X PUT "$API/v1/bookings/$B/details" -H "$BH" -H 'Content-Type: application/json' \
+  -d "{\"fullName\":\"Tolu Adebayo\",\"email\":\"$EMAIL\",\"phone\":\"+2348031234567\"}"
+
+# Pay as a guest (FIT = the fit-consultation product's id; metadata = checkout.metadata above)
+curl -X POST "$API/v1/checkout" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d "{\"currency\":\"USD\",\"items\":[{\"productId\":\"$FIT\",\"metadata\":{\"bookingId\":\"$B\"}}],\"guest\":{\"fullName\":\"Tolu Adebayo\",\"email\":\"$EMAIL\",\"phone\":\"+2348031234567\"}}"
+# open payment.checkoutUrl and press Pay; then:
+curl "$API/v1/bookings/$B" -H "$BH"                                   # status: confirmed
+
+# The "You're booked — sign in" email (Mailpit) has /auth/booking-link?token=…
+curl -X POST "$API/v1/auth/booking-link" -H 'Content-Type: application/json' -d '{"token":"paste"}'
+C=paste-challengeId
+curl -X POST "$API/v1/auth/booking-link/resend" -H 'Content-Type: application/json' \
+  -d "{\"challengeId\":\"$C\",\"channel\":\"email\"}"            # code by email instead
+curl -X POST "$API/v1/auth/booking-link/confirm" -H 'Content-Type: application/json' \
+  -d "{\"challengeId\":\"$C\",\"code\":\"123456\",\"password\":\"Reclaim2026x\"}"
+TOKEN=paste-accessToken
+curl "$API/v1/bookings" -H "Authorization: Bearer $TOKEN"              # upcoming consultations
+```
+
+Dr. Dieter's hours (staff): `GET` / `PUT $API/v1/admin/schedule`, time off with
+`POST $API/v1/admin/schedule/time-off '{"startsAt":"…","endsAt":"…","reason":"…"}'`.
+
 ### Payments (commerce)
 
 Locally and on staging (until real keys) payments use the **test checkout page**: no real money.

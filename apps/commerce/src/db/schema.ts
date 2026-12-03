@@ -121,9 +121,15 @@ export const orders = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     /** Shown to members and support, e.g. ORD-7KQ4M2XD. */
     reference: text('reference').notNull(),
-    userId: uuid('user_id').notNull(),
+    /** Null for a guest checkout until identity creates their account (then it's set). */
+    userId: uuid('user_id'),
     /** For the payment provider and for staff searching orders. */
     email: text('email').notNull(),
+    /** Guest checkout: the buyer's name and mobile (members' come from their account). */
+    buyerName: text('buyer_name'),
+    buyerPhone: text('buyer_phone'),
+    /** Guests follow their order with a secret token (only its SHA-256 is kept). */
+    guestTokenHash: text('guest_token_hash'),
     currency: currency('currency').notNull(),
     total: money('total').notNull(),
     amountPaid: money('amount_paid').notNull().default(0),
@@ -143,6 +149,7 @@ export const orders = pgTable(
     uniqueIndex('orders_reference_key').on(table.reference),
     index('orders_user_idx').on(table.userId, table.createdAt),
     index('orders_status_idx').on(table.status),
+    uniqueIndex('orders_guest_token_key').on(table.guestTokenHash),
   ],
 );
 
@@ -299,6 +306,13 @@ export const webhookEvents = pgTable(
 );
 
 /** Transactional outbox (same as identity): events saved with the change that caused them. */
+/** Events already handled (RabbitMQ can deliver one twice). */
+export const processedEvents = pgTable('processed_events', {
+  eventId: text('event_id').primaryKey(),
+  type: text('type').notNull(),
+  processedAt: createdAt(),
+});
+
 export const outboxMessages = pgTable(
   'outbox_messages',
   {
@@ -322,6 +336,7 @@ export const schema = {
   refunds,
   idempotencyKeys,
   webhookEvents,
+  processedEvents,
   outboxMessages,
 };
 export type CommerceSchema = typeof schema;

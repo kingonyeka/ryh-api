@@ -1,7 +1,7 @@
 # consultation service
 
-The health assessment and the **Metabolic-Weight Profile** today; bookings, video visits with
-Dr. Dieter, reports and messages come next (one part at a time).
+The health assessment and the **Metabolic-Weight Profile**, and **booking** a consultation with
+Dr. Dieter (guests and members). Video visits, reports and messages come next (one part at a time).
 
 |               |                                                                         |
 | ------------- | ----------------------------------------------------------------------- |
@@ -10,7 +10,9 @@ Dr. Dieter, reports and messages come next (one part at a time).
 | Database      | `consultation` (login `consultation_svc`)                               |
 | Events out    | `consultation.*` through the outbox → RabbitMQ (`ryh.events`)           |
 | Gateway paths | `/v1/assessment/questions`, `/v1/assessments`, `/v1/admin/assessments`, |
-|               | `/v1/admin/assessment/questions`                                        |
+|               | `/v1/admin/assessment/questions`, `/v1/consultations`, `/v1/bookings`,  |
+|               | `/v1/admin/bookings`, `/v1/admin/schedule`                              |
+| Events in     | queue `consultation.events`: `commerce.order.*`, `identity.guest.*`     |
 
 ## Run it
 
@@ -40,6 +42,27 @@ profile" email lands in Mailpit with the PDF attached.
    (`PUT /v1/admin/assessments/:id/answers/:key`) and completes the profile
    (`POST /v1/admin/assessments/:id/complete`). The member's answers are then locked. Later, the AI
    notetaker will draft those answers from the call transcript for Dr. Dieter to confirm.
+
+## How booking works
+
+1. **Pick a time.** `GET /v1/consultations/availability` lists Dr. Dieter's free times: weekly
+   blocks in his zone (New York; Mon/Tue/Wed/Fri/Sat 9–12, 1–5), every 30 minutes, minus time
+   off and other bookings, from 2 hours to 60 days ahead. All times are UTC; labels are in the
+   viewer's zone, DST included (plain `Intl`, no library).
+2. **Hold.** `POST /v1/bookings` holds it for 10 minutes (`status: held`). A Postgres exclusion
+   constraint (`bookings_no_overlap`, btree_gist) makes double booking impossible, even with two
+   clicks at once: the loser gets `409 slot_taken` and the next free times. Guests get a
+   `guestToken` (`X-Booking-Token`). A member's new hold replaces their old one.
+3. **Details and pay.** `PUT …/details` returns the `checkout` payload; the app sends it to
+   commerce. The booking ID travels as item `metadata`.
+4. **Confirmed** when `commerce.order.confirmed.v1` arrives. If the hold had run out and the time
+   was taken meanwhile, the booking becomes `conflict` (`consultation.booking.conflict.v1`: staff
+   refund or move it). `cancelled` / `refunded` orders cancel the booking.
+5. **Guests:** identity creates the account from the order (`identity.guest.provisioned.v1`);
+   consultation moves the booking and its assessment onto it, commerce the order, and comms sends
+   "You're booked — sign in" with the calendar invite. The link asks for a code (text or email),
+   then an optional password.
+6. **Expired holds** are released by the job every minute.
 
 ## The questions
 
@@ -81,19 +104,33 @@ src/
       profile-pdf.ts       the profile as a PDF (pdfkit, built-in fonts, no outside service)
       assessment.service.ts  start, answer, submit, claim, email, admin, clean-up
       assessment.routes.ts   member/guest and admin endpoints
-    jobs/                  hourly: delete old guest assessments, empty sent PDF events
-  db/schema.ts             assessments, assessment_answers, outbox_messages
+    booking/
+      visit-types.ts       Fit (30 min) and Strategy (75 min), and their product slugs
+      availability.service.ts  free times, next available, the weekly hours and time off
+      booking.service.ts   hold, change, details, release, confirm/cancel from orders, expiry
+      booking.routes.ts    member/guest and admin endpoints
+    events/                commerce and identity events → bookings and assessments
+    jobs/                  every minute: expire holds; delete old guest assessments
+  shared/time.ts           time zones with Intl (zone → UTC, DST, labels)
+  db/schema.ts             assessments, answers, clinicians, availability_rules, time_off,
+                           bookings, processed_events, outbox_messages
 ```
 
 ## Settings
 
-| Variable                     | Default   |                                                          |
-| ---------------------------- | --------- | -------------------------------------------------------- |
-| `CONSULTATION_DATABASE_URL`  | —         | its own database                                         |
-| `CONSULTATION_DATABASE_NAME` | —         | Render: the `consultation` database on the shared server |
-| `APP_URL`                    | —         | links in emails                                          |
-| `GUEST_ASSESSMENT_DAYS`      | `30`      | unclaimed guest assessments are deleted after this       |
-| `PROFILE_EMAILS_PER_HOUR`    | `3`       | "Email my profile" limit per assessment                  |
-| `JOBS_INTERVAL_MS`           | `3600000` | how often the clean-up runs                              |
+| Variable                     | Default |                                                          |
+| ---------------------------- | ------- | -------------------------------------------------------- |
+| `CONSULTATION_DATABASE_URL`  | —       | its own database                                         |
+| `CONSULTATION_DATABASE_NAME` | —       | Render: the `consultation` database on the shared server |
+| `APP_URL`                    | —       | links in emails                                          |
+| `GUEST_ASSESSMENT_DAYS`      | `30`    | unclaimed guest assessments are deleted after this       |
+| `PROFILE_EMAILS_PER_HOUR`    | `3`     | "Email my profile" limit per assessment                  |
+| `JOBS_INTERVAL_MS`           | `60000` | how often the jobs run                                   |
+| `BOOKING_HOLD_MINUTES`       | `10`    | how long a picked time is held                           |
+| `BOOKING_SLOT_STEP_MINUTES`  | `30`    | start times every N minutes                              |
+| `BOOKING_MIN_NOTICE_MINUTES` | `120`   | earliest booking from now                                |
+| `BOOKING_MAX_DAYS_AHEAD`     | `60`    | latest booking                                           |
+| `RABBITMQ_URL`               | —       | events in and out                                        |
 
-Endpoints: [API reference → Health assessment](../../docs/api-reference.md#health-assessment-consultation).
+Endpoints: [API reference → Health assessment](../../docs/api-reference.md#health-assessment-consultation)
+and [Booking a consultation](../../docs/api-reference.md#booking-a-consultation-consultation).

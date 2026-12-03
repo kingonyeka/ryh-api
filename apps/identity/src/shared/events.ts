@@ -19,6 +19,13 @@ export const IdentityEvents = {
   /** A member account was disabled or re-enabled by staff. */
   userDisabled: 'identity.user.disabled.v1',
   userEnabled: 'identity.user.enabled.v1',
+  /**
+   * A guest paid (commerce): their account was created (or found by email), with a sign-in link.
+   * comms sends "You're booked, sign in"; commerce and consultation move the order to the account.
+   */
+  guestProvisioned: 'identity.guest.provisioned.v1',
+  /** "Confirm it's you": the 6-digit code after opening that link, by SMS or email. */
+  signInCodeRequested: 'identity.sign_in_code.requested.v1',
 
   // Staff (admin app). Payloads use staffId, never userId: staff aren't members.
   /** Invite email with the "Set up your account" link (also sent by `staff:create`). */

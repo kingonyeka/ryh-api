@@ -7,9 +7,9 @@ title "15 · Commerce: checkout (pay in full, USD)"
 load_products
 CHECKOUT="{\"currency\":\"USD\",\"items\":[{\"productId\":\"$CONSULTATION\",\"metadata\":{\"bookingId\":\"e2e\"}}]}"
 
-section "Checkout needs a member and an Idempotency-Key"
+section "Checkout needs a member (or guest details) and an Idempotency-Key"
 with_key "$(new_key)" POST /v1/checkout "$CHECKOUT"
-check "Signed out" 401
+check "Signed out, no guest details" 400 code=guest_details_required
 ensure_member
 call POST /v1/checkout "$CHECKOUT"
 check "No Idempotency-Key" 400 code=idempotency_key_required

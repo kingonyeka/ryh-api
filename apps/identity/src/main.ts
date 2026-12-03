@@ -5,11 +5,16 @@ import { createApp } from './app';
 import { loadIdentityConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import {
+  GuestAccountService,
+  IdentityConsumedEvents,
+} from './modules/guest-access/guest-account.service';
 import { bootstrapSuperAdmin } from './modules/staff/bootstrap';
 import { StaffAdminService } from './modules/staff/staff-admin.service';
 import { StaffSessionService } from './modules/staff/staff-session.service';
 import { StaffTokens } from './modules/staff/staff-tokens';
 import { createTokenHasher } from './shared/crypto';
+import { OneTimeTokens } from './shared/one-time-tokens';
 
 async function main() {
   const config = loadIdentityConfig();
@@ -55,6 +60,24 @@ async function main() {
     new OutboxRelay({ pool: database.pool, bus, logger, source: 'identity', onPublished: wake });
   relay?.start();
   if (!bus) logger.warn('RABBITMQ_URL is not set: events stay in the outbox until it is');
+
+  // Events in: a guest paid (commerce) → create their account and the "You're booked" link.
+  if (bus) {
+    const guests = new GuestAccountService({
+      db: database.db,
+      tokens: new OneTimeTokens(database.db, createTokenHasher(settings.tokenHashSecret)),
+      logger,
+      appUrl: settings.appUrl,
+      exposeSecretsInLogs: settings.exposeSecretsInLogs,
+    });
+    await bus.subscribe({
+      queue: 'identity.events',
+      eventTypes: Object.values(IdentityConsumedEvents),
+      handler: async (event) => {
+        await guests.handle(event);
+      },
+    });
+  }
 
   const app = createApp({ logger, database, signer, verifier, storage, settings });
 

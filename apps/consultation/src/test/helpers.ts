@@ -16,6 +16,10 @@ export const testSettings: AppSettings = {
   profileEmailsPerHour: 3,
   guestAssessmentDays: 30,
   jobsIntervalMs: 60_000,
+  holdMinutes: 10,
+  slotStepMinutes: 30,
+  minNoticeMinutes: 120,
+  maxDaysAhead: 60,
 };
 
 /** Consultation on the local Postgres, with test tokens. */

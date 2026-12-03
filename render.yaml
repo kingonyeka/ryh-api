@@ -123,9 +123,9 @@ services:
       # CloudAMQP's AMQP URL (amqps://…). Secret. identity publishes its events here for comms.
       - key: RABBITMQ_URL
         sync: false
-      # Wake comms when events are published (free services sleep when idle).
+      # Wake the services that read its events (free services sleep when idle).
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-commerce.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live
 
   # ── consultation: the health assessment and Metabolic-Weight Profile (PDF, email) ──────────
   - type: web
@@ -227,8 +227,9 @@ services:
         value: 'false'
       - key: RABBITMQ_URL
         sync: false
+      # Identity (guest accounts), consultation (bookings) and comms read its events.
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-identity.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live
       - key: JWT_ISSUER
         value: https://ryh-identity.onrender.com
       - key: JWT_AUDIENCE

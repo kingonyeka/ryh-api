@@ -13,6 +13,10 @@ import type { Logger } from '@ryh/logger';
 import type { ConsultationSchema } from './db/schema';
 import { assessmentRouter } from './modules/assessment/assessment.routes';
 import { AssessmentService } from './modules/assessment/assessment.service';
+import { AvailabilityService } from './modules/booking/availability.service';
+import { bookingRouter } from './modules/booking/booking.routes';
+import { BookingService } from './modules/booking/booking.service';
+import { ConsultationEventHandler } from './modules/events/event-handler';
 import { ConsultationJobs } from './modules/jobs/jobs';
 
 export interface AppSettings {
@@ -22,6 +26,10 @@ export interface AppSettings {
   profileEmailsPerHour: number;
   guestAssessmentDays: number;
   jobsIntervalMs: number;
+  holdMinutes: number;
+  slotStepMinutes: number;
+  minNoticeMinutes: number;
+  maxDaysAhead: number;
 }
 
 export interface AppDependencies {
@@ -37,8 +45,17 @@ export function createServices({ logger, database, settings }: Omit<AppDependenc
     profileEmailsPerHour: settings.profileEmailsPerHour,
     guestAssessmentDays: settings.guestAssessmentDays,
   });
-  const jobs = new ConsultationJobs(assessments, logger, settings.jobsIntervalMs);
-  return { assessments, jobs };
+  const availability = new AvailabilityService(database.db, {
+    slotStepMinutes: settings.slotStepMinutes,
+    minNoticeMinutes: settings.minNoticeMinutes,
+    maxDaysAhead: settings.maxDaysAhead,
+  });
+  const bookings = new BookingService(database.db, availability, assessments, logger, {
+    holdMinutes: settings.holdMinutes,
+  });
+  const events = new ConsultationEventHandler(database.db, bookings, logger);
+  const jobs = new ConsultationJobs(assessments, bookings, logger, settings.jobsIntervalMs);
+  return { assessments, availability, bookings, events, jobs };
 }
 
 /** Builds the consultation HTTP app. Kept apart from main.ts so tests can create it directly. */
@@ -52,6 +69,7 @@ export function createApp(deps: AppDependencies, services = createServices(deps)
 
   app.use(healthRouter({ database: () => database.ping() }));
   app.use(assessmentRouter(verifier, services.assessments));
+  app.use(bookingRouter(verifier, services.availability, services.bookings));
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

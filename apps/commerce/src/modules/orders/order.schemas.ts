@@ -19,6 +19,23 @@ export const checkoutSchema = z.object({
     .max(10),
   /** 1 = pay in full; more (e.g. 3) = installments, where the item allows it. */
   installments: z.coerce.number().int().min(1).max(12).default(1),
+  /** Guest checkout (no sign-in): who is paying. The account is created after payment. */
+  guest: z
+    .object({
+      fullName: z.string().trim().min(2, 'Enter your full name').max(120),
+      email: z
+        .email('Enter a valid email')
+        .max(254)
+        .transform((v) => v.toLowerCase()),
+      phone: z
+        .string()
+        .trim()
+        .transform((v) => v.replace(/[\s().-]/g, ''))
+        .pipe(
+          z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use the international format, e.g. +15550142290'),
+        ),
+    })
+    .optional(),
 });
 
 export const orderListSchema = z.object({

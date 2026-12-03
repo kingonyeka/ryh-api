@@ -3,6 +3,15 @@ import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
 import { commerceNotifications, formatMoney } from './catalog/commerce';
 import { profileEmail } from './catalog/consultation';
+import {
+  bookingCancelled,
+  bookingConfirmed,
+  bookingConflict,
+  guestBooked,
+  signInCode,
+} from './catalog/booking';
+import { welcome } from './catalog/identity';
+import { calendarInvite, formatVisitTime } from './catalog/templates/calendar';
 import { staffNotifications } from './catalog/staff';
 import { renderEmail } from './catalog/templates/layout';
 import { createTestContext, migrate } from './test/helpers';
@@ -137,6 +146,142 @@ describe('catalog', () => {
       fullName: 'Lee O',
     } as never)!;
     expect(member).toMatchObject({ userId: 'u1', fullName: 'Lee O' });
+  });
+
+  it('booking emails: members get "You\'re booked" with a calendar invite; guests get "sign in"', () => {
+    const booking = {
+      bookingId: 'b1',
+      reference: 'BK-7Q2M4X',
+      userId: 'u1',
+      guest: false,
+      fullName: 'Tolu Adebayo',
+      email: 'tolu@ryh.test',
+      phone: '+15550142290',
+      timeZone: 'America/New_York',
+      visitName: 'Metabolic Reset Fit Consultation',
+      minutes: 30,
+      startsAt: '2026-11-24T15:30:00.000Z',
+      endsAt: '2026-11-24T16:00:00.000Z',
+      clinician: 'Dr. Dieter',
+      orderId: 'o1',
+      amount: 14900,
+      currency: 'USD' as const,
+    };
+    expect(formatVisitTime(booking.startsAt, 'America/New_York')).toBe(
+      'Tue, Nov 24 · 10:30 AM EST',
+    );
+    expect(formatVisitTime(booking.startsAt, 'Not/AZone')).toBe('Tue, Nov 24 · 10:30 AM EST');
+    expect(bookingConfirmed.recipient({ ...booking, guest: true }, undefined)).toBeUndefined();
+    const member = bookingConfirmed.recipient(booking, undefined)!;
+    const confirmed = bookingConfirmed.render(booking, member, { appUrl: 'https://app.test' });
+    expect(confirmed.email?.subject).toBe("You're booked: Tue, Nov 24 · 10:30 AM EST");
+    expect(confirmed.email?.text).toContain('Paid: $149.00');
+    expect(confirmed.email?.html).toContain('Booking summary');
+    expect(confirmed.sms).toContain('Tue, Nov 24');
+    const ics = Buffer.from(confirmed.email!.attachments![0]!.contentBase64, 'base64').toString();
+    expect(ics).toContain('DTSTART:20261124T153000Z');
+    expect(ics).toContain('SUMMARY:Metabolic Reset Fit Consultation with Dr. Dieter');
+
+    const conflict = bookingConflict.render({ ...booking, reason: 'time_taken' }, member, {
+      appUrl: '',
+    });
+    expect(conflict.email?.subject).toBe('We need to find you a new time');
+    expect(bookingConflict.recipient({ ...booking, email: null }, undefined)).toBeUndefined();
+    const cancelled = bookingCancelled.render({ ...booking, reason: 'refunded' }, member, {
+      appUrl: '',
+    });
+    expect(cancelled.email?.text).toContain('cancelled and refunded');
+    expect(
+      Buffer.from(cancelled.email!.attachments![0]!.contentBase64, 'base64').toString(),
+    ).toContain('STATUS:CANCELLED');
+    expect(
+      bookingCancelled.recipient({ ...booking, userId: null, email: null }, undefined),
+    ).toBeUndefined();
+
+    const provisioned = {
+      userId: 'u2',
+      fullName: 'Tolu Adebayo',
+      email: 'guest@ryh.test',
+      newAccount: true,
+      orderId: 'o2',
+      orderReference: 'ORD-ABC',
+      total: 14900,
+      currency: 'USD' as const,
+      lines: [
+        {
+          kind: 'consultation',
+          name: 'Metabolic Reset Fit Consultation',
+          metadata: {
+            bookingId: 'b2',
+            startsAt: booking.startsAt,
+            timeZone: 'Africa/Lagos',
+            durationMinutes: '30',
+          },
+        },
+      ],
+      link: 'https://app.test/auth/booking-link?token=abc',
+      expiresAt: '2026-11-25T15:30:00.000Z',
+    };
+    const guest = guestBooked.render(provisioned, guestBooked.recipient(provisioned, undefined)!, {
+      appUrl: '',
+    });
+    expect(guest.email?.subject).toBe("You're booked — sign in to your Reclaim dashboard");
+    expect(guest.email?.text).toContain(
+      'Sign in securely: https://app.test/auth/booking-link?token=abc',
+    );
+    expect(guest.email?.text).toContain('When: Tue, Nov 24 · 4:30 PM GMT+1');
+    expect(guest.email?.attachments).toHaveLength(1);
+    const course = guestBooked.render(
+      {
+        ...provisioned,
+        total: null,
+        lines: [{ kind: 'other', name: 'Complete Course', metadata: {} }],
+      },
+      { fullName: 'Tolu' },
+      { appUrl: '' },
+    );
+    expect(course.email?.subject).toBe('Payment received — sign in to your Reclaim dashboard');
+    expect(course.email?.attachments).toBeUndefined();
+
+    const sms = signInCode.render(
+      {
+        userId: 'u2',
+        fullName: 'Tolu',
+        channel: 'sms',
+        email: null,
+        phone: '+1555',
+        code: '482017',
+      },
+      { fullName: 'Tolu' },
+      { appUrl: '' },
+    );
+    expect(sms.sms).toContain('482017');
+    expect(
+      signInCode.recipient(
+        { userId: 'u', fullName: 'T', channel: 'email', email: 'a@b.co', phone: '+1', code: '1' },
+        undefined,
+      ),
+    ).toMatchObject({ email: 'a@b.co', phone: null });
+
+    // Guests who just paid don't also get the generic welcome email.
+    const welcomed = welcome.render(
+      { userId: 'u2', fullName: 'Tolu', email: 'g@ryh.test', source: 'guest_checkout' },
+      { fullName: 'Tolu' },
+      { appUrl: '' },
+    );
+    expect(welcomed.email).toBeUndefined();
+    expect(welcomed.inApp).toBeDefined();
+    expect(
+      calendarInvite({
+        ...{
+          uid: 'x',
+          title: 'a;b,c',
+          description: 'x'.repeat(200),
+          startsAt: booking.startsAt,
+          endsAt: booking.endsAt,
+        },
+      }),
+    ).toContain('SUMMARY:a\\;b\\,c');
   });
 
   it('renders plain-text versions of every email', () => {

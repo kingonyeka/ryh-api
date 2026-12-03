@@ -5,6 +5,7 @@ import { createApp, createServices } from './app';
 import { loadCommerceConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import { CommerceConsumedEvents } from './modules/events/event-handler';
 import { seedSampleProducts } from './modules/products/sample-products';
 
 async function main() {
@@ -45,6 +46,17 @@ async function main() {
 
   const services = createServices(container);
   services.jobs.start();
+
+  // Events in: accounts created for guests who paid (identity).
+  if (bus) {
+    await bus.subscribe({
+      queue: 'commerce.events',
+      eventTypes: Object.values(CommerceConsumedEvents),
+      handler: async (event) => {
+        await services.events.handle(event);
+      },
+    });
+  }
   logger.info({ currencies: providers.currencies() }, 'commerce is ready');
 
   const app = createApp(container, services);

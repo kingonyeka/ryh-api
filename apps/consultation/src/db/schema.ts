@@ -83,6 +83,122 @@ export const assessmentAnswers = pgTable(
   ],
 );
 
+// ── Bookings ─────────────────────────────────────────────────────────────────────────────────
+
+/** Who sees members. Today only Dr. Dieter; the shape allows more later. */
+export const clinicians = pgTable('clinicians', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Stable name for code and seeds, e.g. "dr-dieter". */
+  key: text('key').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  title: text('title').notNull().default(''),
+  /** Working hours are set in this zone (IANA), so daylight saving is handled. */
+  timeZone: text('time_zone').notNull(),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Weekly working hours: one row per block (e.g. Tue 09:00–12:00 and Tue 13:00–17:00). */
+export const availabilityRules = pgTable(
+  'availability_rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clinicianId: uuid('clinician_id')
+      .notNull()
+      .references(() => clinicians.id, { onDelete: 'cascade' }),
+    /** 0 = Sunday … 6 = Saturday */
+    weekday: integer('weekday').notNull(),
+    /** Minutes after midnight in the clinician's zone: 540 = 09:00. */
+    startMinute: integer('start_minute').notNull(),
+    endMinute: integer('end_minute').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('availability_rules_clinician_idx').on(table.clinicianId, table.weekday)],
+);
+
+/** Days off and blocked hours (holidays, conferences). */
+export const timeOff = pgTable(
+  'time_off',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clinicianId: uuid('clinician_id')
+      .notNull()
+      .references(() => clinicians.id, { onDelete: 'cascade' }),
+    startsAt: timestamptz('starts_at').notNull(),
+    endsAt: timestamptz('ends_at').notNull(),
+    reason: text('reason').notNull().default(''),
+    createdById: uuid('created_by_id'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('time_off_clinician_idx').on(table.clinicianId, table.startsAt)],
+);
+
+/**
+ * held       a time is held for the member while they pay (HOLD_MINUTES)
+ * confirmed  paid (or included): the visit is booked
+ * expired    the hold ran out before payment
+ * cancelled  released, refunded, or cancelled
+ * conflict   paid after the hold ran out and someone else took the time: the care team rebooks
+ */
+export const bookingStatus = pgEnum('booking_status', [
+  'held',
+  'confirmed',
+  'expired',
+  'cancelled',
+  'conflict',
+]);
+
+export const bookings = pgTable(
+  'bookings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** "BK-7Q2M4X": for emails and support. */
+    reference: text('reference').notNull().unique(),
+    /** Null for a guest until their account is created after payment. */
+    userId: uuid('user_id'),
+    /** Guests prove it's theirs with a secret token (only its SHA-256 is kept). */
+    guestTokenHash: text('guest_token_hash'),
+    clinicianId: uuid('clinician_id')
+      .notNull()
+      .references(() => clinicians.id),
+    /** "fit" | "strategy" (see visit-types.ts). */
+    visitType: text('visit_type').notNull(),
+    startsAt: timestamptz('starts_at').notNull(),
+    endsAt: timestamptz('ends_at').notNull(),
+    status: bookingStatus('status').notNull().default('held'),
+    holdExpiresAt: timestamptz('hold_expires_at'),
+    /** The member's zone, for emails and reminders. */
+    timeZone: text('time_zone').notNull(),
+    fullName: text('full_name'),
+    email: text('email'),
+    phone: text('phone'),
+    /** The assessment it was booked from, if any (Dr. Dieter reads it before the call). */
+    assessmentId: uuid('assessment_id'),
+    /** The commerce order that paid for it. */
+    orderId: uuid('order_id'),
+    confirmedAt: timestamptz('confirmed_at'),
+    cancelledAt: timestamptz('cancelled_at'),
+    cancelReason: text('cancel_reason'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index('bookings_user_idx').on(table.userId, table.startsAt),
+    index('bookings_clinician_time_idx').on(table.clinicianId, table.startsAt),
+    index('bookings_order_idx').on(table.orderId),
+    uniqueIndex('bookings_guest_token_key').on(table.guestTokenHash),
+    // + bookings_no_overlap (an exclusion constraint) in drizzle/0002_booking_overlap.sql.
+  ],
+);
+
+/** Events already handled (RabbitMQ can deliver one twice). */
+export const processedEvents = pgTable('processed_events', {
+  eventId: text('event_id').primaryKey(),
+  type: text('type').notNull(),
+  processedAt: createdAt(),
+});
+
 /** Transactional outbox (same as identity): events saved with the change that caused them. */
 export const outboxMessages = pgTable(
   'outbox_messages',
@@ -97,7 +213,19 @@ export const outboxMessages = pgTable(
   (table) => [index('outbox_messages_unpublished_idx').on(table.createdAt)],
 );
 
-export const schema = { assessments, assessmentAnswers, outboxMessages };
+export const schema = {
+  assessments,
+  assessmentAnswers,
+  clinicians,
+  availabilityRules,
+  timeOff,
+  bookings,
+  processedEvents,
+  outboxMessages,
+};
 export type ConsultationSchema = typeof schema;
 export type Assessment = typeof assessments.$inferSelect;
 export type AssessmentAnswer = typeof assessmentAnswers.$inferSelect;
+export type Clinician = typeof clinicians.$inferSelect;
+export type AvailabilityRule = typeof availabilityRules.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
