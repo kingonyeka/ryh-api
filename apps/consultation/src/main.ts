@@ -1,0 +1,66 @@
+import { ensureDatabaseExists, runMigrations } from '@ryh/db';
+import { connectEventBus, createWaker, OutboxRelay } from '@ryh/events';
+import { startServer } from '@ryh/http';
+import { createApp, createServices } from './app';
+import { loadConsultationConfig } from './config';
+import { createContainer } from './container';
+import { MIGRATIONS_FOLDER } from './migrations-folder';
+
+async function main() {
+  const config = loadConsultationConfig();
+  const container = createContainer(config);
+  const { logger, database } = container;
+
+  if (config.CREATE_DATABASE_IF_MISSING && config.CONSULTATION_DATABASE_NAME) {
+    await ensureDatabaseExists({
+      adminUrl: config.CONSULTATION_DATABASE_URL,
+      name: config.CONSULTATION_DATABASE_NAME,
+      ssl: config.CONSULTATION_DATABASE_SSL,
+      logger,
+    });
+  }
+  if (config.MIGRATE_ON_START) {
+    await runMigrations(database, { migrationsFolder: MIGRATIONS_FOLDER });
+    logger.info('Migrations applied');
+  }
+
+  // Events out (outbox → RabbitMQ), like identity.
+  const bus = config.RABBITMQ_URL
+    ? await connectEventBus({ url: config.RABBITMQ_URL, logger })
+    : undefined;
+  const wake = createWaker(config.WAKE_URLS, logger);
+  const relay =
+    bus &&
+    new OutboxRelay({
+      pool: database.pool,
+      bus,
+      logger,
+      source: 'consultation',
+      onPublished: wake,
+    });
+  relay?.start();
+  if (!bus) logger.warn('RABBITMQ_URL is not set: events stay in the outbox until it is');
+
+  const services = createServices(container);
+  services.jobs.start();
+  logger.info('consultation is ready');
+
+  const app = createApp(container, services);
+  startServer({
+    app,
+    port: config.PORT,
+    logger,
+    onShutdown: async () => {
+      await services.jobs.stop();
+      await relay?.stop();
+      await bus?.close();
+      await database.close();
+    },
+  });
+}
+
+main().catch((err: unknown) => {
+  const details = err instanceof AggregateError ? ` (${err.errors.map(String).join('; ')})` : '';
+  process.stderr.write(`consultation failed to start: ${String(err)}${details}\n`);
+  process.exit(1);
+});

@@ -15,6 +15,8 @@ export interface Principal {
   tokenId: string;
   /** The member's email (client tokens), e.g. for payment receipts. Not for authorisation. */
   email?: string;
+  /** The member's full name (client tokens), e.g. on a PDF. Not for authorisation. */
+  name?: string;
 }
 
 /** Custom claims we put in every access token, next to the standard ones. */
@@ -23,6 +25,7 @@ export interface AccessTokenClaims {
   sid?: string;
   perms: string[];
   email?: string;
+  name?: string;
 }
 
 export const ACCESS_TOKEN_ALGORITHM = 'ES256';

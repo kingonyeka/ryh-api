@@ -123,6 +123,18 @@ upload() {
   BODY="$(cat "$WORK/body" 2>/dev/null || true)"
 }
 
+# download PATH FILE: GET through Kong into FILE (e.g. a PDF); sets STATUS. Uses TOKEN and
+# EXTRA_HEADERS like call.
+download() {
+  local args=(-sS "$API$1" -o "$2" -D "$WORK/headers" -w '%{http_code}')
+  [ -n "$TOKEN" ] && args+=(-H "Authorization: Bearer $TOKEN")
+  for h in "${EXTRA_HEADERS[@]+"${EXTRA_HEADERS[@]}"}"; do args+=(-H "$h"); done
+  printf '   %s$ curl "$API%s" -o %s%s\n' "$D" "$1" "$(basename "$2")" "$N"
+  : >"$WORK/headers"
+  STATUS="$(curl "${args[@]}" 2>"$WORK/curl.err")" || STATUS="000"
+  BODY=""
+}
+
 # use_jar NAME: switch to another "browser" (cookie jar), e.g. a second device
 use_jar() { JAR="$WORK/cookies-$1.txt"; }
 
@@ -242,6 +254,84 @@ expect_mail() {
   else
     BODY=""; _record 0 "$1" "no email matching /$4/ to $2 within 20 s (got '${subject:-nothing}')"
   fi
+}
+
+# expect_mail_matching "what" TO PREVIOUS_MAIL_ID SUBJECT_REGEX [BODY_REGEX] [ATTACHMENT_REGEX]:
+# an email comms sent to TO since PREVIOUS_MAIL_ID with that subject (Mailpit only; skipped on
+# staging). Looks at every new email, so other emails arriving at the same time don't matter.
+expect_mail_matching() {
+  if [ -z "$MAILPIT" ]; then skip "$1 (needs Mailpit)"; return; fi
+  local found=""
+  for _ in $(seq 1 40); do
+    found="$(curl -sS "$MAILPIT/api/v1/search?limit=20&query=$(node -p 'encodeURIComponent(`to:"${process.argv[1]}"`)' "$2")" 2>/dev/null |
+      node -e '
+        const [before, subjectRe] = process.argv.slice(1);
+        let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+          let list = []; try { list = JSON.parse(s).messages ?? []; } catch {}
+          for (const m of list) { // newest first
+            if (m.ID === before) break;
+            if (new RegExp(subjectRe).test(m.Subject)) { process.stdout.write(m.ID); return; }
+          }
+        });' "$3" "$4")"
+    [ -n "$found" ] && break
+    sleep 0.5
+  done
+  if [ -z "$found" ]; then
+    BODY=""
+    _record 0 "$1" "no new email to $2 with a subject matching /$4/ within 20 s"
+    return
+  fi
+  local mail subject text files
+  mail="$(curl -sS "$MAILPIT/api/v1/message/$found" |
+    node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const m=JSON.parse(s);process.stdout.write([m.Subject,(m.Attachments??[]).map(a=>`${a.FileName} (${a.ContentType}, ${a.Size} bytes)`).join(", "),m.Text].join("\t"))})')"
+  subject="$(printf '%s' "$mail" | cut -f1)"
+  files="$(printf '%s' "$mail" | cut -f2)"
+  text="$(printf '%s' "$mail" | cut -f3-)"
+  if [ -n "${5:-}" ] && ! [[ "$text" =~ $5 ]]; then
+    BODY=""; _record 0 "$1" "“$subject” doesn't say /$5/"; return
+  fi
+  if [ -n "${6:-}" ] && ! [[ "$files" =~ $6 ]]; then
+    BODY=""; _record 0 "$1" "“$subject” has no attachment matching /$6/ (has: ${files:-none})"; return
+  fi
+  PASSED=$((PASSED + 1))
+  printf '   %s✔ %s%s  %s(“%s”%s)%s\n' "$G" "$1" "$N" "$D" "$subject" "${files:+ + $files}" "$N"
+}
+
+# ── staff (local only) ──────────────────────────────────────────────────────────────────────
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# totp SECRET → the authenticator code, like Google Authenticator would show
+totp() {
+  node -e '
+    const [secret, offset = "0"] = process.argv.slice(1);
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = 0, val = 0; const out = [];
+    for (const c of secret) { val = (val << 5) | A.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+    const step = Math.floor(Date.now() / 30000) + Number(offset); const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(step));
+    const h = require("crypto").createHmac("sha1", Buffer.from(out)).update(buf).digest(); const o = h[h.length - 1] & 15;
+    process.stdout.write(String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0"));' "$1" "${2:-0}"
+}
+
+# staff_sign_in: a throwaway super admin (staff:create → password → 2FA); sets STAFF_TOKEN.
+# Returns 1 on staging (staff:create only reaches your local database).
+staff_sign_in() {
+  [[ "$API" == *localhost* ]] || return 1
+  local email invite saved_token="$TOKEN" saved=("${EXTRA_HEADERS[@]+"${EXTRA_HEADERS[@]}"}")
+  email="$(unique_email e2e-admin)"
+  invite="$(cd "$ROOT" && pnpm --silent --filter @ryh/identity staff:create --email "$email" \
+    --name "E2E Admin" 2>/dev/null | grep -oE 'token=[A-Za-z0-9_-]+' | head -1 | cut -d= -f2)"
+  [ -n "$invite" ] || return 1
+  EXTRA_HEADERS=("Origin: $TRUSTED_ORIGIN")
+  TOKEN=""
+  call POST /v1/staff/auth/invite/accept "{\"token\":\"$invite\",\"password\":\"Admin2026Pass\"}"
+  local mfa secret
+  mfa="$(json mfaToken)"
+  call POST /v1/staff/auth/mfa/setup "{\"mfaToken\":\"$mfa\"}"
+  secret="$(json secret)"
+  call POST /v1/staff/auth/mfa/setup/confirm "{\"mfaToken\":\"$mfa\",\"code\":\"$(totp "$secret")\"}"
+  STAFF_TOKEN="$(json accessToken)"
+  EXTRA_HEADERS=("${saved[@]+"${saved[@]}"}")
+  TOKEN="$saved_token"
+  [ -n "$STAFF_TOKEN" ]
 }
 
 # ── members ─────────────────────────────────────────────────────────────────────────────────

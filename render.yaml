@@ -127,6 +127,63 @@ services:
       - key: WAKE_URLS
         value: https://ryh-comms.onrender.com/health/live
 
+  # ── consultation: the health assessment and Metabolic-Weight Profile (PDF, email) ──────────
+  - type: web
+    name: ryh-consultation
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/consultation/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/consultation/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+      ignoredPaths:
+        - '**/*.md'
+        - '**/*.test.ts'
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: LOG_LEVEL
+        value: info
+      # Its own "consultation" database in the shared Postgres (like comms).
+      - key: CONSULTATION_DATABASE_URL
+        fromDatabase:
+          name: ryh-postgres
+          property: connectionString
+      - key: CONSULTATION_DATABASE_NAME
+        value: consultation
+      - key: CREATE_DATABASE_IF_MISSING
+        value: 'true'
+      - key: MIGRATE_ON_START
+        value: 'true'
+      - key: CONSULTATION_DATABASE_SSL
+        value: 'false'
+      - key: RABBITMQ_URL
+        sync: false
+      - key: WAKE_URLS
+        value: https://ryh-comms.onrender.com/health/live
+      - key: JWT_ISSUER
+        value: https://ryh-identity.onrender.com
+      - key: JWT_AUDIENCE
+        value: ryh-api
+      - key: IDENTITY_JWKS_URL
+        value: https://ryh-identity.onrender.com/.well-known/jwks.json
+      - key: APP_URL
+        value: https://ryh-client.onrender.com
+      - fromGroup: ryh-shared
+      - key: CORS_VIA_GATEWAY
+        value: 'true'
+
   # ── commerce: products, checkout, payments, installments, orders, refunds ──────────────────
   - type: web
     name: ryh-commerce
@@ -183,7 +240,7 @@ services:
         value: https://ryh-client.onrender.com
       - key: PUBLIC_API_URL
         value: https://ryh-gateway.onrender.com
-      # Example products (consultation, video, 12-week program) so the shop isn't empty.
+      # The products in the designs (consultations, Reset, course, masterclass).
       - key: SEED_SAMPLE_PRODUCTS
         value: 'true'
       - fromGroup: ryh-shared
@@ -298,6 +355,8 @@ services:
         value: https://ryh-comms.onrender.com
       - key: COMMERCE_URL
         value: https://ryh-commerce.onrender.com
+      - key: CONSULTATION_URL
+        value: https://ryh-consultation.onrender.com
       - fromGroup: ryh-shared
       # Fit Kong into the free instance's 512 MB.
       - key: KONG_NGINX_WORKER_PROCESSES

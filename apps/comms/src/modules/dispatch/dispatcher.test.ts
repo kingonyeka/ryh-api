@@ -71,6 +71,28 @@ describe('dispatcher', () => {
     expect((await reload(later.id)).attempts).toBe(0);
   });
 
+  it('sends attachments, then forgets them', async () => {
+    const attachment = {
+      filename: 'p.pdf',
+      contentType: 'application/pdf',
+      contentBase64: 'JVBERi0=',
+    };
+    const row = await queue({
+      channel: 'email',
+      destination: 'pdf@example.com',
+      content: {
+        kind: 'email',
+        subject: 'S',
+        html: '<p>H</p>',
+        text: 'H',
+        attachments: [attachment],
+      },
+    });
+    await dispatcher.dispatchBatch();
+    expect(fake.emails.find((m) => m.to === 'pdf@example.com')?.attachments).toEqual([attachment]);
+    expect((await reload(row.id)).content).toBeNull();
+  });
+
   it('runs on a timer until stopped', async () => {
     const row = await queue({
       channel: 'email',

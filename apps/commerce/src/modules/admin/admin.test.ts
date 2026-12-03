@@ -264,10 +264,10 @@ describe('sample products', () => {
   it('adds the examples once', async () => {
     await seedSampleProducts(db);
     expect(await seedSampleProducts(db)).toBe(0);
-    const program = await request(app).get('/v1/products/12-week-program');
+    const program = await request(app).get('/v1/products/12-week-reset');
     expect(program.body.prices).toContainEqual({
       currency: 'USD',
-      unitAmount: 60000,
+      unitAmount: 149700,
       maxInstallments: 3,
     });
   });

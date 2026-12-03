@@ -23,6 +23,7 @@ function fakeFetch(status: number, body: unknown = {}, headers: Record<string, s
 }
 
 const email = { to: 'tolu@example.com', subject: 'Hi', html: '<p>Hi</p>', text: 'Hi' };
+const pdf = { filename: 'profile.pdf', contentType: 'application/pdf', contentBase64: 'JVBERi0=' };
 
 describe('SendGrid', () => {
   it('sends with the API key and returns the message ID', async () => {
@@ -42,6 +43,19 @@ describe('SendGrid', () => {
       from: { email: 'hello@ryh.test', name: 'Reclaim Your Health' },
       subject: 'Hi',
     });
+  });
+
+  it('attaches files', async () => {
+    const fetch = fakeFetch(202);
+    await new SendGridEmailSender('k', 'a@b.co', fetch.fn).send({ ...email, attachments: [pdf] });
+    expect(JSON.parse(fetch.calls[0]!.init.body as string).attachments).toEqual([
+      {
+        content: 'JVBERi0=',
+        filename: 'profile.pdf',
+        type: 'application/pdf',
+        disposition: 'attachment',
+      },
+    ]);
   });
 
   it('marks 5xx and 429 as worth retrying, other errors not', async () => {
@@ -74,6 +88,14 @@ describe('Resend', () => {
       html: '<p>Hi</p>',
       text: 'Hi',
     });
+  });
+
+  it('attaches files', async () => {
+    const fetch = fakeFetch(200, { id: 're-1' });
+    await new ResendEmailSender('k', 'a@b.co', fetch.fn).send({ ...email, attachments: [pdf] });
+    expect(JSON.parse(fetch.calls[0]!.init.body as string).attachments).toEqual([
+      { filename: 'profile.pdf', content: 'JVBERi0=', content_type: 'application/pdf' },
+    ]);
   });
 
   it('marks 5xx and 429 as worth retrying, other errors not', async () => {
