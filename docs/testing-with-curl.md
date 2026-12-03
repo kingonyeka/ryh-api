@@ -3,8 +3,8 @@
 Everything here runs in a terminal with **curl**, so there's no Postman to set up. Every flow that
 exists today is covered: sign-up, log-in, passwordless links, forgot password, sessions,
 profile, photo, email and phone changes, password changes, notification preferences, the
-notification bell, the video catalog, the admin app and payments (checkout, installments,
-receipts, refunds).
+notification bell, the video catalog, the admin app, the health assessment (profile, PDF,
+email) and payments (checkout, installments, receipts, refunds).
 
 There are two ways to use it:
 
@@ -321,6 +321,52 @@ curl -X POST "$API/v1/admin/staff/invites" -H "Authorization: Bearer $STAFF_TOKE
 
 `staff-cookies.txt` holds the staff refresh cookie. Delete it when you're done.
 
+### Health assessment
+
+```bash
+# The questions (no sign-in needed)
+curl "$API/v1/assessment/questions"
+
+# Start as a guest → keep the guestToken
+curl -X POST "$API/v1/assessments" -H 'Content-Type: application/json' -d '{}'
+A=paste-assessment.id
+G=paste-guestToken
+H="X-Assessment-Token: $G"
+
+# Answer (each one is saved straight away). null skips.
+curl -X PUT "$API/v1/assessments/$A/answers/main_goal" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":"lose_weight"}'
+curl -X PUT "$API/v1/assessments/$A/answers/body" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":{"heightCm":170,"weightKg":105,"dateOfBirth":"1984-03-14"}}'   # → derived.bmi 36.3
+curl -X PUT "$API/v1/assessments/$A/answers/tried_before" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":["calorie_counting","keto_low_carb","gym_trainer"]}'
+curl -X PUT "$API/v1/assessments/$A/answers/high_blood_pressure" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":{"answer":"yes","medication":"yes_prescribed","medicationName":"Lisinopril 10 mg"}}'
+curl -X PUT "$API/v1/assessments/$A/answers/late_eating" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":4}'
+curl -X PUT "$API/v1/assessments/$A/answers/emotional_eating" -H "$H" -H 'Content-Type: application/json' \
+  -d '{"value":null}'                                                          # prefer not to say
+
+# Review, submit, profile
+curl "$API/v1/assessments/$A" -H "$H"
+curl -X POST "$API/v1/assessments/$A/submit" -H "$H"
+curl "$API/v1/assessments/$A/profile" -H "$H"
+
+# Download PDF; email it (lands in Mailpit locally, with the PDF attached)
+curl "$API/v1/assessments/$A/profile/pdf" -H "$H" -o profile.pdf
+curl -X POST "$API/v1/assessments/$A/profile/email" -H "$H" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"fullName\":\"Tolu Adebayo\"}"
+
+# After signing up: make it yours
+curl -X POST "$API/v1/assessments/$A/claim" -H "Authorization: Bearer $TOKEN" -H "$H"
+curl "$API/v1/assessments/latest" -H "Authorization: Bearer $TOKEN"
+
+# Dr. Dieter's side (consultations:manage): the call answers, then complete
+curl -X PUT "$API/v1/admin/assessments/$A/answers/readiness" -H "Authorization: Bearer $STAFF_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"value":4}'
+curl -X POST "$API/v1/admin/assessments/$A/complete" -H "Authorization: Bearer $STAFF_TOKEN"
+```
+
 ### Payments (commerce)
 
 Locally and on staging (until real keys) payments use the **test checkout page**: no real money.
@@ -329,7 +375,7 @@ Locally, add the example products once: `pnpm --filter @ryh/commerce seed`.
 ```bash
 # The shop
 curl "$API/v1/products"
-curl "$API/v1/products/12-week-program"
+curl "$API/v1/products/12-week-reset"
 PRODUCT=paste-the-id
 
 # Checkout: 3 installments in naira. A new Idempotency-Key per click; resend the same one to retry.

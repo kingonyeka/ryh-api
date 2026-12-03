@@ -44,6 +44,12 @@ describe('token signing and verification', () => {
     expect((await verifier.verify(signer.sign(client).token)).email).toBeUndefined();
   });
 
+  it('carries the name when given one', async () => {
+    const named = await verifier.verify(signer.sign({ ...client, name: 'Tolu Adebayo' }).token);
+    expect(named.name).toBe('Tolu Adebayo');
+    expect((await verifier.verify(signer.sign(client).token)).name).toBeUndefined();
+  });
+
   it('omits the session for service tokens', async () => {
     const { token } = signer.sign({ id: 'commerce', type: 'service', permissions: [] });
     const principal = await verifier.verify(token);

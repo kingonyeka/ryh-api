@@ -1,11 +1,20 @@
 import nodemailer from 'nodemailer';
 import type { Logger } from '@ryh/logger';
 
+/** A file sent with an email, e.g. a profile PDF. */
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  /** The file, base64-encoded. */
+  contentBase64: string;
+}
+
 export interface EmailMessage {
   to: string;
   subject: string;
   html: string;
   text: string;
+  attachments?: EmailAttachment[] | undefined;
 }
 
 export interface SmsMessage {
@@ -55,7 +64,20 @@ export class SmtpEmailSender implements EmailSender {
   }
 
   async send(message: EmailMessage): Promise<SendResult> {
-    const info = (await this.transport.sendMail({ from: this.from, ...message })) as {
+    const { attachments, ...rest } = message;
+    const info = (await this.transport.sendMail({
+      from: this.from,
+      ...rest,
+      ...(attachments?.length
+        ? {
+            attachments: attachments.map((a) => ({
+              filename: a.filename,
+              contentType: a.contentType,
+              content: Buffer.from(a.contentBase64, 'base64'),
+            })),
+          }
+        : {}),
+    })) as {
       messageId?: string;
     };
     return { providerMessageId: info.messageId };
@@ -84,6 +106,16 @@ export class SendGridEmailSender implements EmailSender {
           { type: 'text/plain', value: message.text },
           { type: 'text/html', value: message.html },
         ],
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                content: a.contentBase64,
+                filename: a.filename,
+                type: a.contentType,
+                disposition: 'attachment',
+              })),
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -117,6 +149,15 @@ export class ResendEmailSender implements EmailSender {
         subject: message.subject,
         html: message.html,
         text: message.text,
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                filename: a.filename,
+                content: a.contentBase64,
+                content_type: a.contentType,
+              })),
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -182,7 +223,12 @@ export class LogSender implements EmailSender, SmsSender {
   send(message: EmailMessage | SmsMessage): Promise<SendResult> {
     const preview =
       'subject' in message
-        ? { to: message.to, subject: message.subject, text: message.text }
+        ? {
+            to: message.to,
+            subject: message.subject,
+            text: message.text,
+            attachments: message.attachments?.map((a) => a.filename),
+          }
         : { to: message.to, body: message.body };
     this.logger.info({ [this.label]: preview }, `DEV ONLY: ${this.label} not sent (log driver)`);
     return Promise.resolve({});

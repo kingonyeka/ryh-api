@@ -1,0 +1,75 @@
+import { baseEnvSchema, loadConfig, z } from '@ryh/config';
+
+const flag = (defaultValue: boolean) =>
+  z
+    .enum(['true', 'false'])
+    .default(defaultValue ? 'true' : 'false')
+    .transform((value) => value === 'true');
+
+/** Empty (e.g. `CONSULTATION_DATABASE_NAME=` in .env) counts as not set. */
+const optionalText = () =>
+  z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined);
+
+const urlList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((url) => url.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.url()));
+
+/** Every setting the consultation service reads. It refuses to start if any is wrong. */
+export const consultationEnvSchema = baseEnvSchema.extend({
+  PORT: z.coerce.number().int().min(1).max(65535).default(3002),
+
+  CONSULTATION_DATABASE_URL: z.url(),
+  CONSULTATION_DATABASE_SSL: flag(false),
+  /** Render's free plan: use this database on the shared server (see comms). */
+  CONSULTATION_DATABASE_NAME: optionalText(),
+  CREATE_DATABASE_IF_MISSING: flag(false),
+  MIGRATE_ON_START: flag(false),
+
+  /** Must match identity's: used to check tokens. */
+  JWT_ISSUER: z.url(),
+  JWT_AUDIENCE: z.string().min(1),
+  IDENTITY_JWKS_URL: z.url(),
+
+  CORS_ORIGINS: urlList,
+  CORS_VIA_GATEWAY: flag(false),
+  GATEWAY_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined)
+    .pipe(z.string().min(32).optional()),
+
+  /** The client web app, for links in emails. */
+  APP_URL: z.url(),
+
+  /** RabbitMQ. Empty = events wait in the outbox (like identity). */
+  RABBITMQ_URL: optionalText().pipe(
+    z
+      .string()
+      .regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://')
+      .optional(),
+  ),
+  /** Health URLs pinged after events are published (Render's sleeping comms). */
+  WAKE_URLS: urlList,
+
+  /** Assessments started by someone who never signed up or paid are deleted after this. */
+  GUEST_ASSESSMENT_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** "Email my profile": at most this many emails per assessment per hour. */
+  PROFILE_EMAILS_PER_HOUR: z.coerce.number().int().min(1).max(20).default(3),
+  /** How often the clean-up job runs. */
+  JOBS_INTERVAL_MS: z.coerce.number().int().min(1000).default(3_600_000),
+});
+
+export type ConsultationConfig = z.infer<typeof consultationEnvSchema>;
+
+export const loadConsultationConfig = (env: NodeJS.ProcessEnv = process.env) =>
+  loadConfig(consultationEnvSchema, env);

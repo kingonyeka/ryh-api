@@ -10,6 +10,7 @@ set -eu
 : "${VIDEO_URL:=http://video.invalid}"
 : "${COMMS_URL:=http://comms.invalid}"
 : "${COMMERCE_URL:=http://commerce.invalid}"
+: "${CONSULTATION_URL:=http://consultation.invalid}"
 
 # The secret is placed inside the config as-is, so only allow safe characters (base64/base64url).
 case "$GATEWAY_SECRET" in
@@ -26,6 +27,7 @@ sed -e "s|\${IDENTITY_URL}|${IDENTITY_URL}|g" \
   -e "s|\${VIDEO_URL}|${VIDEO_URL}|g" \
   -e "s|\${COMMS_URL}|${COMMS_URL}|g" \
   -e "s|\${COMMERCE_URL}|${COMMERCE_URL}|g" \
+  -e "s|\${CONSULTATION_URL}|${CONSULTATION_URL}|g" \
   -e "s|\${CORS_ORIGINS}|${origins}|g" \
   -e "s|\${GATEWAY_SECRET}|${GATEWAY_SECRET}|g" \
   /kong/kong.template.yml > /tmp/kong.yml

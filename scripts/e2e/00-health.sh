@@ -24,6 +24,10 @@ call GET /v1/products
 if [ "$STATUS" = 502 ] || [ "$STATUS" = 503 ]; then skip "commerce isn't running (Kong answered $STATUS)"
 else check "commerce answers (products)" 200; fi
 
+call GET /v1/assessment/questions
+if [ "$STATUS" = 502 ] || [ "$STATUS" = 503 ]; then skip "consultation isn't running (Kong answered $STATUS)"
+else check "consultation answers (assessment questions)" 200; fi
+
 call GET /v1/no-such-thing
 check "Unknown paths get Kong's 404" 404
 

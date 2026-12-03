@@ -5,41 +5,66 @@ import type { ProductInput } from './product.service';
 import { ProductService } from './product.service';
 
 /**
- * Example products so the shop isn't empty on a laptop or on staging. Prices are placeholders:
+ * The products in the designs, so the shop isn't empty on a laptop or on staging. USD prices are
+ * from the designs; NGN prices are placeholders:
  * change them in the admin app (or PUT /v1/admin/products/:id/prices/:currency).
  */
 export const SAMPLE_PRODUCTS: (ProductInput & { slug: string })[] = [
   {
-    slug: 'initial-consultation',
+    slug: 'fit-consultation',
     kind: 'consultation',
-    refId: 'initial-consultation',
-    name: 'Initial consultation',
-    description: 'A 45-minute video consultation with a clinician.',
+    refId: 'fit-consultation',
+    name: 'Metabolic Reset Fit Consultation',
+    description: 'A 30-minute video call to check whether the 12-week Reset fits you.',
     prices: [
-      { currency: 'USD', unitAmount: 15000, maxInstallments: 1 },
+      { currency: 'USD', unitAmount: 14900, maxInstallments: 1 },
       { currency: 'NGN', unitAmount: 7_500_000, maxInstallments: 1 },
     ],
   },
   {
-    slug: 'gut-health-masterclass',
-    kind: 'video',
-    refId: 'gut-health-masterclass',
-    name: 'Gut health masterclass',
-    description: 'A premium video to watch any time.',
+    slug: 'strategy-consultation',
+    kind: 'consultation',
+    refId: 'strategy-consultation',
+    name: 'Weight & Metabolic Strategy Consultation',
+    description:
+      'A 75-minute review of your history, habits and health markers, with a written plan.',
     prices: [
-      { currency: 'USD', unitAmount: 2900, maxInstallments: 1 },
-      { currency: 'NGN', unitAmount: 1_500_000, maxInstallments: 1 },
+      { currency: 'USD', unitAmount: 39700, maxInstallments: 1 },
+      { currency: 'NGN', unitAmount: 20_000_000, maxInstallments: 1 },
     ],
   },
   {
-    slug: '12-week-program',
+    slug: '12-week-reset',
     kind: 'program',
-    refId: '12-week-program',
-    name: '12-week coaching program',
-    description: 'Pay in full, or in 3 monthly installments.',
+    refId: '12-week-reset',
+    name: '12-Week Metabolic Reset',
+    description:
+      'Weekly live sessions with Dr. Dieter and a small group, plus the Complete Course.',
     prices: [
-      { currency: 'USD', unitAmount: 60000, maxInstallments: 3 },
-      { currency: 'NGN', unitAmount: 45_000_000, maxInstallments: 3 },
+      { currency: 'USD', unitAmount: 149700, maxInstallments: 3 },
+      { currency: 'NGN', unitAmount: 75_000_000, maxInstallments: 3 },
+    ],
+  },
+  {
+    slug: 'complete-course',
+    kind: 'other',
+    refId: 'complete-course',
+    name: 'Complete Course',
+    description: 'All 13 modules on video and reading, on your schedule.',
+    prices: [
+      { currency: 'USD', unitAmount: 29700, maxInstallments: 1 },
+      { currency: 'NGN', unitAmount: 15_000_000, maxInstallments: 1 },
+    ],
+  },
+  {
+    slug: 'metabolism-masterclass',
+    kind: 'video',
+    refId: 'metabolism-masterclass',
+    name: 'Metabolism Masterclass',
+    description: 'One class on why weight settles around the middle, and the first three changes.',
+    prices: [
+      { currency: 'USD', unitAmount: 9700, maxInstallments: 1 },
+      { currency: 'NGN', unitAmount: 5_000_000, maxInstallments: 1 },
     ],
   },
 ];

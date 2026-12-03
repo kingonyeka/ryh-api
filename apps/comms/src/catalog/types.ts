@@ -11,7 +11,13 @@ export interface Recipient {
 
 /** What a notification says on each channel. Leave a channel out to not use it. */
 export interface Rendered {
-  email?: { subject: string; html: string; text: string };
+  email?: {
+    subject: string;
+    html: string;
+    text: string;
+    /** Files to attach (e.g. a PDF). Removed from the database once the email is sent. */
+    attachments?: { filename: string; contentType: string; contentBase64: string }[];
+  };
   sms?: string;
   inApp?: { title: string; body: string; link?: string };
 }

@@ -94,6 +94,7 @@ export class Dispatcher {
               subject: content.subject,
               html: content.html,
               text: content.text,
+              attachments: content.attachments,
             })
           : await this.senders.sms.send({ to: delivery.destination, body: content.body });
 

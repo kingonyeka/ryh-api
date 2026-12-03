@@ -19,6 +19,7 @@ export interface TokenSubject {
   sessionId?: string;
   permissions: readonly string[];
   email?: string;
+  name?: string;
 }
 
 export interface SignedToken {
@@ -44,12 +45,13 @@ export function createTokenSigner({
   const publicJwk = toPublicJwk(privateKeyPem, kid);
 
   return {
-    sign({ id, type, sessionId, permissions, email }) {
+    sign({ id, type, sessionId, permissions, email, name }) {
       const claims: AccessTokenClaims = {
         typ: type,
         perms: [...new Set(permissions)].sort(),
         ...(sessionId ? { sid: sessionId } : {}),
         ...(email ? { email } : {}),
+        ...(name ? { name } : {}),
       };
       const token = jwt.sign(claims, key, {
         algorithm: ACCESS_TOKEN_ALGORITHM,

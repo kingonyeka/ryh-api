@@ -46,7 +46,7 @@ export class SessionService {
 
   /** Signs a user in. Pass a transaction to make it part of a larger change (e.g. sign-up). */
   async start(
-    user: Pick<User, 'id' | 'email'>,
+    user: Pick<User, 'id' | 'email' | 'fullName'>,
     meta: SessionMeta,
     db: Db = this.db,
   ): Promise<IssuedSession> {
@@ -131,7 +131,7 @@ export class SessionService {
   }
 
   private issue(
-    user: Pick<User, 'id' | 'email'>,
+    user: Pick<User, 'id' | 'email' | 'fullName'>,
     sessionId: string,
     refreshToken: string,
     sessionExpiresAt: Date,
@@ -144,6 +144,7 @@ export class SessionService {
       permissions: CLIENT_PERMISSIONS,
       // So other services (e.g. commerce, for payment receipts) know where to send them.
       email: user.email,
+      name: user.fullName,
     });
     return {
       accessToken: token,

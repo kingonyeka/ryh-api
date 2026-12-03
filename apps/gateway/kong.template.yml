@@ -125,6 +125,45 @@ services:
           - /v1/notifications
         strip_path: false
 
+  - name: consultation
+    url: ${CONSULTATION_URL}
+    connect_timeout: 5000
+    read_timeout: 30000
+    write_timeout: 30000
+    retries: 1
+    plugins:
+      - name: request-transformer
+        config:
+          remove:
+            headers: [X-Gateway-Secret]
+          add:
+            headers: ['X-Gateway-Secret:${GATEWAY_SECRET}']
+    routes:
+      # Anyone can start an assessment or email a profile: a tighter limit against spam.
+      - name: consultation-guest-limits
+        methods: [POST]
+        paths:
+          - ~/v1/assessments$
+          - ~/v1/assessments/[^/]+/profile/email$
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 20
+              hour: 100
+              limit_by: ip
+              policy: local
+              error_code: 429
+              error_message: Too many requests. Please wait a moment and try again.
+      # The assessment (answers, profile, PDF) and Dr. Dieter's side of it.
+      - name: consultation
+        paths:
+          - /v1/assessment/questions
+          - /v1/assessments
+          - /v1/admin/assessment/questions
+          - /v1/admin/assessments
+        strip_path: false
+
   - name: commerce
     url: ${COMMERCE_URL}
     connect_timeout: 5000
@@ -189,9 +228,16 @@ plugins:
     config:
       origins: ['${CORS_ORIGINS}']
       methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-      headers: [Authorization, Content-Type, X-Request-Id, Idempotency-Key]
+      headers: [Authorization, Content-Type, X-Request-Id, Idempotency-Key, X-Assessment-Token]
       exposed_headers:
-        [X-Request-Id, Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset]
+        [
+          X-Request-Id,
+          Retry-After,
+          RateLimit-Limit,
+          RateLimit-Remaining,
+          RateLimit-Reset,
+          Content-Disposition,
+        ]
       credentials: true
       max_age: 600
       preflight_continue: false

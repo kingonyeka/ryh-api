@@ -28,6 +28,7 @@ file grows with each service.
    - [Notifications (the bell)](#notifications-the-bell)
    - [Admin app: staff sign-in](#admin-app-staff-sign-in)
    - [Admin app: team, roles and members](#admin-app-team-roles-and-members)
+   - [Health assessment (consultation)](#health-assessment-consultation)
    - [Payments (commerce)](#payments-commerce)
    - [System](#system)
 6. [Error codes](#error-codes)
@@ -276,6 +277,13 @@ message under its input:
 | Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`            |
 | Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences` |
 | Profile & settings → Security                                  | `POST /v1/account/password`                                   |
+| Assessment intro → "Start assessment"                          | `POST /v1/assessments` (guests keep `guestToken`)             |
+| Question 1–6 ("Saved"), "Skip", "Prefer not to say"            | `PUT /v1/assessments/:id/answers/:key`                        |
+| "Review your answers" / "Edit"                                 | `GET /v1/assessments/:id`, then `PUT …/answers/:key`          |
+| "Submit answers" → "Building your profile"                     | `POST /v1/assessments/:id/submit`                             |
+| "Here's your Metabolic-Weight Profile"                         | `GET /v1/assessments/:id/profile`                             |
+| "Download PDF" / "Email my profile"                            | `GET …/profile/pdf` / `POST …/profile/email`                  |
+| Dashboard "Your assessment profile"                            | `GET /v1/assessments/latest`                                  |
 | Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`                                      |
 | "Pay" button                                                   | `POST /v1/checkout` → go to `payment.checkoutUrl`             |
 | "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`         |
@@ -985,6 +993,171 @@ refresh (at most 15 minutes).
 
 ---
 
+### Health assessment (consultation)
+
+Anyone can take it, signed in or not. **Guests:** `POST /v1/assessments` returns a
+`guestToken`. Keep it (local storage) and send it on every assessment request as
+`X-Assessment-Token: <guestToken>`. **Members** just send their access token. Someone else's
+assessment always answers `404 assessment_not_found`.
+
+#### `GET /v1/assessment/questions` 🔓
+
+The 6 online questions, in order, with everything needed to draw them.
+
+```json
+{
+  "sections": [{ "key": "goals_body", "title": "Goals & body" }, …],
+  "questions": [
+    {
+      "key": "main_goal",
+      "section": "goals_body",
+      "position": 1,
+      "type": "single",
+      "prompt": "What's your main goal?",
+      "help": "Pick the one that matters most right now. You can add more later.",
+      "options": [{ "value": "lose_weight", "label": "Lose weight and keep it off", "description": "A plan that lasts beyond the first month" }, …],
+      "fields": null,
+      "allowPreferNotToSay": false
+    }
+  ],
+  "total": 6,
+  "estimatedSeconds": 120,
+  "scale": { "maxScore": 32, "levels": [{ "key": "low", "label": "Low", "min": 0, "max": 7 }, …] }
+}
+```
+
+The values to send, by question:
+
+| Key                   | `value`                                                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main_goal`           | `"lose_weight"`, `"health_markers"`, `"more_energy"`, `"understand_metabolism"`                                                                                   |
+| `body`                | `{ "heightCm": 170, "weightKg": 105, "dateOfBirth": "1984-03-14", "units": "metric" }` (convert ft/in and lb to metric; `units` is how they typed it; 18 or over) |
+| `tried_before`        | `["calorie_counting", "keto_low_carb", …]` (`"nothing_yet"` alone)                                                                                                |
+| `high_blood_pressure` | `{ "answer": "yes", "medication": "yes_prescribed" \| "no" \| "not_sure", "medicationName": "Lisinopril, 10 mg" }` or `{ "answer": "no" }`                        |
+| `late_eating`         | `1`–`5` (Never … Most nights)                                                                                                                                     |
+| `emotional_eating`    | `"rarely_never"`, `"sometimes"`, `"often"`, `"most_days"`                                                                                                         |
+| any                   | `null` = skip / "Prefer not to say"                                                                                                                               |
+
+#### `POST /v1/assessments` 🔓 (token optional)
+
+Body (optional): `{ "restart": true }` to start again instead of resuming (members).
+
+→ `201` new, or `200` a member's unfinished one:
+
+```json
+{
+  "assessment": {
+    "id": "…",
+    "reference": "RYH-A-1BEE56",
+    "status": "draft",
+    "progress": { "answered": 0, "skipped": 0, "total": 6, "nextQuestion": "main_goal" },
+    "answers": [],
+    "derived": {},
+    "hasProfile": false,
+    "claimed": false
+  },
+  "guestToken": "x7Q…(43 characters, guests only)"
+}
+```
+
+#### `GET /v1/assessments/:id` 🔓 + guest token or 🔑
+
+The review page: `progress`, every `answers[]` (`questionKey`, `value`, `skipped`, `source`) in
+question order, and `derived` (`bmi`, `age`). `status`: `draft` → `submitted` → `completed`.
+
+#### `PUT /v1/assessments/:id/answers/:key` 🔓 + guest token or 🔑
+
+`{ "value": … }` (see the table). Saves at once: show "Saved" on `200`.
+
+```json
+{
+  "questionKey": "body",
+  "skipped": false,
+  "value": { "heightCm": 170, "weightKg": 105, "dateOfBirth": "1984-03-14", "units": "metric" },
+  "derived": { "bmi": 36.3, "age": 42 },
+  "progress": { "answered": 2, "skipped": 0, "total": 6, "nextQuestion": "tried_before" }
+}
+```
+
+Errors: `400 validation_failed` (with `errors[].field`), `404 question_not_found`,
+`403 question_for_call` (one of Dr. Dieter's questions), `409 assessment_completed`.
+
+#### `POST /v1/assessments/:id/submit` 🔓 + guest token or 🔑
+
+"Submit answers" → `200` the profile (below). `400 nothing_answered` if everything was skipped.
+Changing an answer later re-scores it automatically.
+
+#### `GET /v1/assessments/:id/profile` 🔓 + guest token or 🔑
+
+```json
+{
+  "stage": "preliminary",
+  "answered": 6,
+  "total": 12,
+  "score": 15,
+  "maxScore": 32,
+  "level": { "key": "moderate", "label": "Moderate", "title": "Moderate metabolic-weight pattern", "summary": "Several patterns…", "min": 13, "max": 20 },
+  "scale": [{ "key": "low", "label": "Low", "min": 0, "max": 7 }, …],
+  "drivers": [
+    { "key": "belly_waist", "label": "Belly & waist", "description": "…", "score": 4, "level": "high" },
+    { "key": "energy_crashes", "label": "Energy crashes", "description": "…", "score": null, "level": null }
+  ],
+  "standsOut": { "headline": "Your weight is driven by blood sugar, belly & waist and cravings.", "drivers": ["blood_sugar", "belly_waist", "cravings"] },
+  "primaryGoal": { "key": "lose_weight", "label": "Lose weight and keep it off" },
+  "readiness": null,
+  "measurements": { "bmi": 36.3, "age": 42, "heightCm": 170, "weightKg": 105 },
+  "flags": { "highBloodPressure": true, "onBloodPressureMedication": true, "medicationName": "Lisinopril, 10 mg once a day" },
+  "banners": [{ "key": "keep_taking_medication", "title": "Keep taking your medication as prescribed", "text": "…" }],
+  "recommendation": {
+    "primary": { "slug": "fit-consultation", "kind": "consultation", "title": "Metabolic Reset Fit Consultation", "blurb": "…", "reasons": ["Your moderate pattern (15 of 32) has 3 drivers working together.", "…"] },
+    "alternatives": [{ "slug": "strategy-consultation", … }, { "slug": "complete-course", … }]
+  },
+  "summary": [{ "section": "goals_body", "title": "Goals & body", "lines": ["Lose weight and keep it off", "170 cm · 105 kg · BMI 36.3 · age 42"] }]
+}
+```
+
+- `stage`: `preliminary` (online answers only: show "Assessment only · not yet reviewed") or
+  `complete` (after the call: "12 of 12 answered").
+- A driver with `score: null` hasn't been asked yet (blurred/locked until the call).
+- `recommendation.*.slug` is the commerce product slug: `GET /v1/products/:slug` for its price.
+  `409 assessment_not_submitted` before submitting.
+
+#### `GET /v1/assessments/:id/profile/pdf` 🔓 + guest token or 🔑
+
+"Download PDF": `application/pdf`, `Content-Disposition: attachment; filename="reclaim-assessment-RYH-A-….pdf"`.
+
+#### `POST /v1/assessments/:id/profile/email` 🔓 + guest token or 🔑
+
+"Email my profile" with the PDF attached. Members: always their account email (the body is
+ignored). Guests: `{ "email": "tolu@example.com", "fullName": "Tolu Adebayo" }` (name optional).
+→ `202 { "sentTo": "tolu@example.com" }`. `429 too_many_emails` after 3 in an hour.
+
+#### `POST /v1/assessments/:id/claim` 🔑 + guest token
+
+After a guest signs up: their assessment moves to the account, and the guest token stops working.
+`400 guest_token_required`. (After paying as a guest, this will happen automatically.)
+
+#### `GET /v1/assessments/latest` 🔑 · `GET /v1/assessments` 🔑
+
+The dashboard's "Your assessment profile" (`{ assessment, profile }`, `404` if none) and the
+member's assessments for Reports, newest first.
+
+#### Admin app: assessments 🔑 (staff)
+
+| Endpoint                                     | Permission             |                                                          |
+| -------------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `GET /v1/admin/assessment/questions`         | `consultations:read`   | All 12, including Dr. Dieter's 6 for the call            |
+| `GET /v1/admin/assessments`                  | `consultations:read`   | `userId`, `status`, `limit` (≤ 100), `offset`            |
+| `GET /v1/admin/assessments/:id`              | `consultations:read`   | Answers, profile, `callQuestionsOpen` (still to ask)     |
+| `PUT /v1/admin/assessments/:id/answers/:key` | `consultations:manage` | `{ "value": … }` an answer given on the call (or a fix)  |
+| `POST /v1/admin/assessments/:id/complete`    | `consultations:manage` | Scores all answers: the full profile; locks member edits |
+| `GET /v1/admin/assessments/:id/profile/pdf`  | `consultations:read`   | The PDF                                                  |
+
+Call question values: `measurements` `{ "waistCm": 108, "goalWeightKg": 85, "bloodPressure": "142/90" }`,
+`energy_crashes` `1`–`5`, `lifestyle` `{ "activity": "low|moderate|high", "sleepHours": 6, "stress": "low|moderate|high" }`,
+`life_stage` `"none|perimenopause|menopause|low_testosterone|postpartum"`,
+`blood_sugar_history` `"normal|not_checked|borderline|diabetes"`, `readiness` `1`–`5`.
+
 ### Payments (commerce)
 
 Money is always an **integer in the smallest unit**: cents for USD, kobo for NGN
@@ -1021,10 +1194,10 @@ Query (all optional): `kind` (`consultation`, `video`, `program`, `other`), `ref
   "products": [
     {
       "id": "5c8d…",
-      "slug": "12-week-program",
+      "slug": "12-week-reset",
       "kind": "program",
-      "refId": "12-week-program",
-      "name": "12-week coaching program",
+      "refId": "12-week-reset",
+      "name": "12-Week Metabolic Reset",
       "description": "Pay in full, or in 3 monthly installments.",
       "active": true,
       "prices": [
@@ -1075,8 +1248,8 @@ passed on to the service that sold the item.
         "id": "…",
         "productId": "5c8d…",
         "kind": "program",
-        "refId": "12-week-program",
-        "name": "12-week coaching program",
+        "refId": "12-week-reset",
+        "name": "12-Week Metabolic Reset",
         "unitAmount": 45000000,
         "quantity": 1,
         "total": 45000000,
@@ -1160,7 +1333,7 @@ Abandon an order that was never paid. → `200` the order (`cancelled`).
   "paymentMethod": "Paystack",
   "installment": { "number": 1, "count": 3 },
   "lines": [
-    { "name": "12-week coaching program", "amount": 45000000, "amountFormatted": "₦450,000.00" }
+    { "name": "12-Week Metabolic Reset", "amount": 45000000, "amountFormatted": "₦450,000.00" }
   ]
 }
 ```
@@ -1253,6 +1426,14 @@ All codes identity can return, in one list.
 | `password_contains_email`        | 400    | Change password: contains email                          |
 | `video_not_found`                | 404    | Video doesn't exist or isn't published                   |
 | `notification_not_found`         | 404    | Notification doesn't exist or isn't theirs               |
+| `assessment_not_found`           | 404    | Assessment doesn't exist or isn't yours (or wrong token) |
+| `question_not_found`             | 404    | No question with that key                                |
+| `question_for_call`              | 403    | One of Dr. Dieter's questions, asked on the call         |
+| `assessment_not_submitted`       | 409    | Profile/PDF/email before submitting                      |
+| `assessment_completed`           | 409    | Dr. Dieter completed it; answers are locked              |
+| `nothing_answered`               | 400    | Submit with every question skipped                       |
+| `too_many_emails`                | 429    | "Email my profile" more than 3 times in an hour          |
+| `guest_token_required`           | 400    | Claim without `X-Assessment-Token`                       |
 | `idempotency_key_required`       | 400    | Checkout / pay / refund without `Idempotency-Key`        |
 | `idempotency_key_reused`         | 422    | Same `Idempotency-Key` with a different body             |
 | `request_in_progress`            | 409    | Same `Idempotency-Key` still being processed             |

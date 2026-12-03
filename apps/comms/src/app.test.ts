@@ -2,6 +2,7 @@ import request from 'supertest';
 import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
 import { commerceNotifications, formatMoney } from './catalog/commerce';
+import { profileEmail } from './catalog/consultation';
 import { staffNotifications } from './catalog/staff';
 import { renderEmail } from './catalog/templates/layout';
 import { createTestContext, migrate } from './test/helpers';
@@ -100,6 +101,42 @@ describe('catalog', () => {
       { appUrl: '' },
     );
     expect(full.email?.text).toContain('for A and more.');
+  });
+
+  it('emails the assessment profile with its PDF, to the address given', () => {
+    const payload = {
+      assessmentId: 'a1',
+      userId: null,
+      email: 'guest@ryh.test',
+      fullName: 'Tolu Adebayo',
+      score: 14,
+      maxScore: 32,
+      levelTitle: 'Moderate metabolic-weight pattern',
+      stage: 'preliminary',
+      recommendation: 'Metabolic Reset Fit Consultation',
+      attachment: { filename: 'p.pdf', contentType: 'application/pdf', contentBase64: 'JVBERi0=' },
+    };
+    expect(profileEmail.category).toBeNull();
+    const recipient = profileEmail.recipient(payload, undefined)!;
+    expect(recipient).toEqual({
+      userId: undefined,
+      fullName: 'Tolu Adebayo',
+      email: 'guest@ryh.test',
+    });
+    const rendered = profileEmail.render(payload, recipient, { appUrl: 'https://app.test' });
+    expect(rendered.email?.subject).toBe('Your Metabolic-Weight Profile');
+    expect(rendered.email?.text).toContain('Hi Tolu');
+    expect(rendered.email?.text).toContain('(14 of 32)');
+    expect(rendered.email?.text).toContain('not been reviewed by a doctor');
+    expect(rendered.email?.attachments).toEqual([payload.attachment]);
+    const reviewed = profileEmail.render({ ...payload, stage: 'complete' }, recipient, {
+      appUrl: '',
+    });
+    expect(reviewed.email?.text).toContain('Dr. Dieter has reviewed it');
+    const member = profileEmail.recipient({ ...payload, userId: 'u1', fullName: '' }, {
+      fullName: 'Lee O',
+    } as never)!;
+    expect(member).toMatchObject({ userId: 'u1', fullName: 'Lee O' });
   });
 
   it('renders plain-text versions of every email', () => {

@@ -112,7 +112,14 @@ export const notifications = pgTable(
 );
 
 export type DeliveryContent =
-  { kind: 'email'; subject: string; html: string; text: string } | { kind: 'sms'; body: string };
+  | {
+      kind: 'email';
+      subject: string;
+      html: string;
+      text: string;
+      attachments?: { filename: string; contentType: string; contentBase64: string }[];
+    }
+  | { kind: 'sms'; body: string };
 
 export const schema = {
   contacts,

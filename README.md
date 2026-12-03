@@ -29,21 +29,23 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                             | Status                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| Monorepo tooling                 | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                            |
-| Local infrastructure             | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                |
-| Shared packages                  | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                             |
-| **identity** — auth              | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                             |
-| identity — account               | ✅ Profile, photo, email/phone change, password, notifications                               |
-| identity — staff & roles         | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                          |
-| Kong API gateway                 | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                               |
-| **comms**                        | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                               |
-| **video**                        | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                         |
-| **commerce**                     | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds |
-| consultation, learning, platform | ⏳ Planned                                                                                   |
-| Render staging                   | ✅ Live: identity, comms, commerce, Kong; real emails via Resend, SMS in logs                |
-| Photo storage                    | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                            |
+| Part                            | Status                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Monorepo tooling                | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                  |
+| Local infrastructure            | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                      |
+| Shared packages                 | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                   |
+| **identity** — auth             | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                   |
+| identity — account              | ✅ Profile, photo, email/phone change, password, notifications                                     |
+| identity — staff & roles        | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                |
+| Kong API gateway                | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                     |
+| **comms**                       | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                     |
+| **video**                       | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                               |
+| **commerce**                    | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds       |
+| **consultation** — assessment   | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers |
+| consultation — bookings, visits | ⏳ Next: booking, guest checkout, Daily.co calls, reports                                          |
+| learning, platform              | ⏳ Planned                                                                                         |
+| Render staging                  | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs             |
+| Photo storage                   | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                  |
 
 ---
 
@@ -51,45 +53,62 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ```mermaid
 flowchart LR
-  subgraph Frontends
-    WEB[Client web app]
-    ADMIN[Admin web app]
-  end
+  WEB["Client web app"]
+  ADMIN["Admin web app"]
+  KONG["Kong API gateway<br/>routing, CORS, rate limits, request IDs"]
+  MQ[("RabbitMQ")]
+
+  ID["identity :3001"]
+  CONS["consultation :3002"]
+  COM["commerce :3003"]
+  LRN["learning :3004"]
+  CMS["comms :3005"]
+  PLT["platform :3006"]
+  VID["video :3007"]
+
+  IDDB[("identity DB")]
+  CONSDB[("consultation DB")]
+  COMDB[("commerce DB")]
+  LRNDB[("learning DB")]
+  CMSDB[("comms DB")]
+  PLTDB[("platform DB")]
+  VIDDB[("video DB")]
+
+  MAIL["Email and SMS<br/>Mailpit, Resend, SendGrid, Twilio"]
+  PAY["Payments<br/>Stripe, Paystack"]
+  OAUTH["Google and Apple sign-in"]
 
   WEB --> KONG
   ADMIN --> KONG
+  KONG --> ID
+  KONG --> CONS
+  KONG --> COM
+  KONG --> LRN
+  KONG --> CMS
+  KONG --> PLT
+  KONG --> VID
 
-  KONG[Kong API gateway<br/>routing · CORS · rate limits · request IDs]
+  ID --- IDDB
+  CONS --- CONSDB
+  COM --- COMDB
+  LRN --- LRNDB
+  CMS --- CMSDB
+  PLT --- PLTDB
+  VID --- VIDDB
 
-  KONG --> ID[identity :3001]
-  KONG --> CONS[consultation :3002]
-  KONG --> COM[commerce :3003]
-  KONG --> LRN[learning :3004]
-  KONG --> CMS[comms :3005]
-  KONG --> PLT[platform :3006]
-  KONG --> VID[video :3007]
+  ID -.->|events| MQ
+  CONS -.->|events| MQ
+  COM -.->|events| MQ
+  LRN -.->|events| MQ
+  VID -.->|events| MQ
+  MQ -.->|events| CMS
+  MQ -.->|events| CONS
+  MQ -.->|events| LRN
+  MQ -.->|events| VID
 
-  ID --- IDDB[(identity DB)]
-  CONS --- CONSDB[(consultation DB)]
-  COM --- COMDB[(commerce DB)]
-  LRN --- LRNDB[(learning DB)]
-  CMS --- CMSDB[(comms DB)]
-  PLT --- PLTDB[(platform DB)]
-  VID --- VIDDB[(video DB)]
-
-  ID -. events .-> MQ{{RabbitMQ}}
-  CONS -. events .-> MQ
-  COM -. events .-> MQ
-  LRN -. events .-> MQ
-  MQ -. events .-> CMS
-  MQ -. events .-> CONS
-  MQ -. events .-> LRN
-  MQ -. events .-> VID
-  VID -. events .-> MQ
-
-  CMS --> TW[Mailpit · Resend · SendGrid<br/>email · Twilio SMS]
-  ID -. verify ID tokens .-> GA[Google / Apple]
-  VID --> VP[Video provider<br/>upload · encoding · signed playback]
+  CMS --> MAIL
+  COM --> PAY
+  ID --> OAUTH
 ```
 
 The main ideas:
@@ -115,7 +134,7 @@ The main ideas:
 | Service          | Port | Owns                                                                                          |
 | ---------------- | ---- | --------------------------------------------------------------------------------------------- |
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
-| **consultation** | 3002 | Consultations, medical intake, clinicians, schedules, consultation plans                      |
+| **consultation** | 3002 | The health assessment and profile; later bookings, visits, calls, reports, messages           |
 | **commerce**     | 3003 | Products and prices, checkout, payments (Stripe, Paystack), installments, orders, refunds     |
 | **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
@@ -245,6 +264,14 @@ Commerce's events (payload: the order with its `lines`, each `{ kind, refId, met
 | `commerce.order.refunded.v1`      | Fully refunded                                  | consultation, video, learning: revoke access |
 | `commerce.order.cancelled.v1`     | Cancelled before payment, or by staff           | consultation: release the held slot          |
 | `commerce.order.reinstated.v1`    | A late payment arrived for a cancelled order    | treat like `confirmed`                       |
+
+Consultation's events:
+
+| Event                                     | Sent when                                   | Who reacts                     |
+| ----------------------------------------- | ------------------------------------------- | ------------------------------ |
+| `consultation.assessment.submitted.v1`    | The online half was submitted (preliminary) | (dashboard, analytics)         |
+| `consultation.assessment.completed.v1`    | Dr. Dieter completed it after the call      | (reports)                      |
+| `consultation.profile.email_requested.v1` | "Email my profile"                          | comms: the profile email + PDF |
 
 ### How comms sends a notification
 
@@ -398,6 +425,39 @@ sequenceDiagram
 
 Details: [`apps/commerce/README.md`](apps/commerce/README.md).
 
+### ✅ Health assessment and Metabolic-Weight Profile
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (guest or member)
+  participant CA as consultation
+  participant MQ as RabbitMQ
+  participant CM as comms
+  B->>CA: POST /v1/assessments (guests get a token)
+  loop 6 questions, each saved as it's answered
+    B->>CA: PUT /v1/assessments/:id/answers/:key
+  end
+  B->>CA: POST /v1/assessments/:id/submit
+  CA-->>B: preliminary profile (score of 32, drivers, recommendation)
+  B->>CA: GET …/profile/pdf · POST …/profile/email
+  CA-->>MQ: consultation.profile.email_requested.v1 (PDF attached)
+  MQ->>CM: email with the PDF
+  Note over CA: On the call, Dr. Dieter asks his 6 questions;<br/>staff record the answers and complete the profile
+```
+
+- **12 questions in two halves.** 6 online (anyone, no account needed), 6 from Dr. Dieter's
+  bank, asked out loud on the call. The online half gives a preliminary profile; with the call
+  answers it becomes the full profile ("12 of 12").
+- **Scoring (draft for Dr. Dieter to approve):** points out of 32 (Low 0–7, Mild 8–12,
+  Moderate 13–20, High 21–32) and 6 drivers scored 0–5. Low → Complete Course, Mild/Moderate →
+  Fit Consultation, High → Strategy Consultation.
+- **Guests** keep a secret token (`X-Assessment-Token`). After they sign up or pay, the
+  assessment is claimed by their account. Guest assessments nobody claims are deleted after 30 days.
+- **PDF** made on our own server (pdfkit, nothing sent outside); "Email my profile" sends it
+  through comms as an attachment (3 an hour per assessment).
+
+Details: [`apps/consultation/README.md`](apps/consultation/README.md).
+
 ### ⏳ Book and pay for a consultation (how the services will work together)
 
 ```mermaid
@@ -491,7 +551,8 @@ ryh-api/
 │   ├── comms/               the comms service (email, SMS, in-app notifications)
 │   ├── video/               the video service (free and premium videos)
 │   ├── commerce/            the commerce service (checkout, payments, installments, orders)
-│   └── consultation/, learning/, platform/   planned services (empty for now)
+│   ├── consultation/        the consultation service (assessment, profile; bookings next)
+│   └── learning/, platform/ planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
@@ -536,11 +597,12 @@ pnpm env:init
 #    add the example products
 pnpm local:up
 
-# 3. Run identity (and, in more terminals, comms, video and commerce)
+# 3. Run identity (and, in more terminals, comms, video, commerce and consultation)
 pnpm --filter @ryh/identity dev
 pnpm --filter @ryh/comms dev
 pnpm --filter @ryh/video dev
 pnpm --filter @ryh/commerce dev
+pnpm --filter @ryh/consultation dev
 
 # 4. (Admin app work) make yourself a super admin; open the printed link in the admin app
 pnpm staff:create --email you@example.com --name "Your Name"
@@ -620,6 +682,9 @@ pnpm gateway:reload
 | `pnpm --filter @ryh/commerce db:generate`         | Commerce migration after changing its schema            |
 | `pnpm --filter @ryh/commerce db:migrate`          | Apply commerce's migrations locally                     |
 | `pnpm db:seed` (or `--filter @ryh/commerce seed`) | Add the example products (safe to run again)            |
+| `pnpm --filter @ryh/consultation dev`             | Run consultation with auto-reload (port 3002)           |
+| `pnpm --filter @ryh/consultation test`            | Consultation's tests (needs `infra:up`)                 |
+| `pnpm --filter @ryh/consultation db:migrate`      | Apply consultation's migrations locally                 |
 
 Build the identity image (from the repo root):
 
@@ -690,14 +755,15 @@ Everything is automated by two files:
 On every merge to `main`, CI runs; when it passes, Render rebuilds and redeploys only the
 services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
 
-| Piece          | Render type               | Plan | Notes                                                                |
-| -------------- | ------------------------- | ---- | -------------------------------------------------------------------- |
-| `ryh-gateway`  | Web Service (Docker)      | Free | Kong; **the URL the frontend calls**                                 |
-| `ryh-identity` | Web Service (Docker)      | Free | Runs its migrations on start (free has no pre-deploy step)           |
-| `ryh-comms`    | Web Service (Docker)      | Free | Creates its `comms` database in `ryh-postgres`, migrates on start    |
-| `ryh-commerce` | Web Service (Docker)      | Free | Its own `commerce` database in `ryh-postgres`; payments, orders      |
-| CloudAMQP      | RabbitMQ (outside Render) | Free | Events between services; `RABBITMQ_URL` on identity, comms, commerce |
-| `ryh-postgres` | Render Postgres           | Free | Private-network only; expires after 30 days, no backups              |
+| Piece              | Render type               | Plan | Notes                                                                |
+| ------------------ | ------------------------- | ---- | -------------------------------------------------------------------- |
+| `ryh-gateway`      | Web Service (Docker)      | Free | Kong; **the URL the frontend calls**                                 |
+| `ryh-identity`     | Web Service (Docker)      | Free | Runs its migrations on start (free has no pre-deploy step)           |
+| `ryh-comms`        | Web Service (Docker)      | Free | Creates its `comms` database in `ryh-postgres`, migrates on start    |
+| `ryh-commerce`     | Web Service (Docker)      | Free | Its own `commerce` database in `ryh-postgres`; payments, orders      |
+| `ryh-consultation` | Web Service (Docker)      | Free | Its own `consultation` database in `ryh-postgres`; the assessment    |
+| CloudAMQP          | RabbitMQ (outside Render) | Free | Events between services; `RABBITMQ_URL` on identity, comms, commerce |
+| `ryh-postgres`     | Render Postgres           | Free | Private-network only; expires after 30 days, no backups              |
 
 ### First-time setup (once)
 
@@ -706,8 +772,8 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
 3. Render asks for the values marked `sync: false`: `JWT_SIGNING_KEY_ID`,
    `JWT_SIGNING_KEY_BASE64` (from step 1), `GOOGLE_CLIENT_IDS`, `CLOUDINARY_URL`
    (Cloudinary → API Keys → API environment variable), `RABBITMQ_URL` (CloudAMQP → your
-   instance → AMQP URL; the same value on identity and comms) and `RESEND_API_KEY` (Resend →
-   API Keys, Sending access), and `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` (the first
+   instance → AMQP URL; the same value on identity, comms, commerce and consultation) and
+   `RESEND_API_KEY` (Resend → API Keys, Sending access), and `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` (the first
    super admin; see below). `TOKEN_HASH_SECRET` is generated by
    Render. On an existing Blueprint, add new `sync: false` values in the service's
    **Environment** tab before merging.

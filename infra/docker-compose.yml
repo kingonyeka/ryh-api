@@ -97,6 +97,7 @@ services:
       VIDEO_URL: ${KONG_VIDEO_URL:-http://host.docker.internal:3007}
       COMMS_URL: ${KONG_COMMS_URL:-http://host.docker.internal:3005}
       COMMERCE_URL: ${KONG_COMMERCE_URL:-http://host.docker.internal:3003}
+      CONSULTATION_URL: ${KONG_CONSULTATION_URL:-http://host.docker.internal:3002}
       # The same frontend origins identity allows (CORS_ORIGINS in .env).
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       # Sent to identity on every request; identity's GATEWAY_SECRET in .env must match.
