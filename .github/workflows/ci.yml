@@ -54,7 +54,9 @@ jobs:
             -c "CREATE ROLE video_svc LOGIN PASSWORD 'video_dev'" \
             -c "CREATE DATABASE video OWNER video_svc" \
             -c "CREATE ROLE comms_svc LOGIN PASSWORD 'comms_dev'" \
-            -c "CREATE DATABASE comms OWNER comms_svc"
+            -c "CREATE DATABASE comms OWNER comms_svc" \
+            -c "CREATE ROLE commerce_svc LOGIN PASSWORD 'commerce_dev'" \
+            -c "CREATE DATABASE commerce OWNER commerce_svc"
 
       - run: pnpm format:check
       - run: pnpm lint

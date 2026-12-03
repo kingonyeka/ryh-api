@@ -1,5 +1,5 @@
 import { runMigrations } from '@ryh/db';
-import { connectEventBus, OutboxRelay } from '@ryh/events';
+import { connectEventBus, createWaker, OutboxRelay } from '@ryh/events';
 import { startServer } from '@ryh/http';
 import { createApp } from './app';
 import { loadIdentityConfig } from './config';
@@ -10,7 +10,6 @@ import { StaffAdminService } from './modules/staff/staff-admin.service';
 import { StaffSessionService } from './modules/staff/staff-session.service';
 import { StaffTokens } from './modules/staff/staff-tokens';
 import { createTokenHasher } from './shared/crypto';
-import { createWaker } from './shared/wake';
 
 async function main() {
   const config = loadIdentityConfig();

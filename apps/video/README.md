@@ -42,7 +42,7 @@ sequenceDiagram
   B->>V: GET /v1/videos (catalog, access per video)
   B->>CO: POST /v1/checkout {productId of a premium video}
   Note over CO: payment confirmed (webhook)
-  CO-->>MQ: commerce.order.paid.v1 {items: [{productType: "video", referenceId}]}
+  CO-->>MQ: commerce.order.confirmed.v1 {lines: [{kind: "video", refId}]}
   MQ->>V: grant access (video_entitlements)
   B->>V: POST /v1/videos/:id/playback
   V->>P: signed, short-lived playback token
@@ -60,7 +60,7 @@ src/
   modules/
     catalog/            ✅ GET /v1/videos, GET /v1/videos/:slug (built, tested)
     playback/           ⏳ signed playback (needs the video provider)
-    entitlements/       ⏳ commerce.order.paid / refunded consumers, "My videos"
+    entitlements/       ⏳ commerce.order.confirmed / refunded consumers, "My videos"
     progress/           ⏳ watch progress, "Continue watching"
     admin/              ⏳ staff: upload, publish, reorder, archive, grant
   test/helpers.ts       test app, tokens, createVideo()
@@ -73,7 +73,7 @@ Each unbuilt module folder has a README describing what it should do.
 
 - **Premium URLs are never permanent.** Playback is signed and short-lived, checked on every
   request.
-- **Access comes from events.** `commerce.order.paid.v1` grants, `commerce.order.refunded.v1`
+- **Access comes from events.** `commerce.order.confirmed.v1` grants, `commerce.order.refunded.v1`
   revokes. Record each `eventId` in `processed_events` in the same transaction (events can
   arrive twice).
 - **No cross-database reads.** `userId` is identity's ID; there is no foreign key to users.

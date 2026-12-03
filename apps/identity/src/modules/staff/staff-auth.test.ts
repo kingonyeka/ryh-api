@@ -200,13 +200,16 @@ describe('POST /v1/staff/auth/mfa/verify', () => {
     expect(body.staff.permissions).toEqual(['members:read']);
     expect(await auth.verifier.verify(accessToken)).toMatchObject({ type: 'staff' });
 
-    // The same 6-digit code can't be used again.
+    // The same 6-digit code can't be used again (the exact code that was just used).
+    const used = await db.query.staffCredentials.findFirst({
+      where: eq(staffCredentials.staffId, who.staff.id),
+    });
     const login = await request(app)
       .post('/v1/staff/auth/login')
       .send({ email: who.staff.email, password: who.password });
     const replay = await request(app)
       .post('/v1/staff/auth/mfa/verify')
-      .send({ mfaToken: login.body.mfaToken, code: totpCode(who.secret, currentStep()) });
+      .send({ mfaToken: login.body.mfaToken, code: totpCode(who.secret, used!.totpLastStep!) });
     expect(replay.body.code).toBe('mfa_code_invalid');
   });
 

@@ -29,20 +29,21 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                                       | Status                                                               |
-| ------------------------------------------ | -------------------------------------------------------------------- |
-| Monorepo tooling                           | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
-| Local infrastructure                       | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
-| Shared packages                            | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`     |
-| **identity** — auth                        | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
-| identity — account                         | ✅ Profile, photo, email/phone change, password, notifications       |
-| identity — staff & roles                   | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin  |
-| Kong API gateway                           | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
-| **comms**                                  | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries       |
-| **video**                                  | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
-| consultation, commerce, learning, platform | ⏳ Planned                                                           |
-| Render staging                             | ✅ Live: identity, comms, Kong; real emails via Resend, SMS in logs  |
-| Photo storage                              | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
+| Part                             | Status                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Monorepo tooling                 | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                            |
+| Local infrastructure             | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                |
+| Shared packages                  | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                             |
+| **identity** — auth              | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                             |
+| identity — account               | ✅ Profile, photo, email/phone change, password, notifications                               |
+| identity — staff & roles         | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                          |
+| Kong API gateway                 | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                               |
+| **comms**                        | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                               |
+| **video**                        | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                         |
+| **commerce**                     | ✅ Products, checkout, Stripe (USD), Paystack (NGN), installments, orders, receipts, refunds |
+| consultation, learning, platform | ⏳ Planned                                                                                   |
+| Render staging                   | ✅ Live: identity, comms, commerce, Kong; real emails via Resend, SMS in logs                |
+| Photo storage                    | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                            |
 
 ---
 
@@ -115,7 +116,7 @@ The main ideas:
 | ---------------- | ---- | --------------------------------------------------------------------------------------------- |
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
 | **consultation** | 3002 | Consultations, medical intake, clinicians, schedules, consultation plans                      |
-| **commerce**     | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
+| **commerce**     | 3003 | Products and prices, checkout, payments (Stripe, Paystack), installments, orders, refunds     |
 | **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
 | **platform**     | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
@@ -123,7 +124,7 @@ The main ideas:
 
 **video vs learning vs commerce.** The 12-week program lives in learning. The standalone free
 and premium videos live in video. Prices and payments live in commerce: a premium video is sold
-as a commerce product pointing at the video's ID, and commerce's `commerce.order.paid.v1` event
+as a commerce product pointing at the video's ID, and commerce's `commerce.order.confirmed.v1` event
 tells video to grant access. Video never takes money; commerce never decides who can watch.
 
 Each service has the same shape:
@@ -229,6 +230,21 @@ Identity's events so far:
 | `identity.staff.password_changed.v1`            | Staff password reset or changed      | "Your admin password was changed"        |
 | `identity.staff.mfa_reset.v1`                   | An admin reset someone's 2FA         | "Two-step verification was reset"        |
 | `identity.staff.updated.v1` / `role.changed.v1` | Staff or role edited (audit)         | —                                        |
+
+Commerce's events (payload: the order with its `lines`, each `{ kind, refId, metadata }`):
+
+| Event                             | Sent when                                       | Who reacts                                   |
+| --------------------------------- | ----------------------------------------------- | -------------------------------------------- |
+| `commerce.order.confirmed.v1`     | First payment in (full, or installment 1)       | consultation, video, learning: grant access  |
+| `commerce.order.paid.v1`          | Paid in full (last installment)                 | —                                            |
+| `commerce.payment.succeeded.v1`   | Any payment succeeded                           | comms: receipt email + in-app                |
+| `commerce.payment.failed.v1`      | A payment was declined                          | comms: "Payment didn't go through"           |
+| `commerce.installment.due.v1`     | 3 days before an installment is due             | comms: reminder with a "Pay now" link        |
+| `commerce.installment.overdue.v1` | An installment is 3 days late (order `overdue`) | comms: overdue notice; learning may pause    |
+| `commerce.refund.succeeded.v1`    | A refund went through                           | comms: refund email                          |
+| `commerce.order.refunded.v1`      | Fully refunded                                  | consultation, video, learning: revoke access |
+| `commerce.order.cancelled.v1`     | Cancelled before payment, or by staff           | consultation: release the held slot          |
+| `commerce.order.reinstated.v1`    | A late payment arrived for a cancelled order    | treat like `confirmed`                       |
 
 ### How comms sends a notification
 
@@ -342,6 +358,46 @@ issued for our client ID. Then:
 These endpoints stay switched off (`503 provider_not_configured`) until `GOOGLE_CLIENT_IDS` /
 `APPLE_CLIENT_IDS` are set.
 
+### ✅ Pay for anything (commerce)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant K as Kong
+  participant CO as commerce
+  participant P as Stripe (USD) / Paystack (NGN)
+  participant MQ as RabbitMQ
+  B->>K: POST /v1/checkout (Idempotency-Key) {currency, items, installments}
+  K->>CO: forward
+  CO->>CO: order + installments + payment (pending), in one transaction
+  CO->>P: create a hosted checkout
+  CO-->>B: 201 {order, payment.checkoutUrl}
+  B->>P: pays on the provider's page
+  P-->>B: back to APP_URL/checkout/complete?order=…
+  P->>K: POST /v1/webhooks/stripe or /paystack (signed)
+  K->>CO: forward
+  CO->>CO: check signature, de-duplicate, re-fetch from the provider, apply (row lock)
+  CO-->>MQ: commerce.order.confirmed.v1, commerce.payment.succeeded.v1 (outbox)
+```
+
+- **Two providers, one API.** The currency picks the provider: USD → Stripe, NGN → Paystack
+  (`PAYMENT_PROVIDER_USD`, `PAYMENT_PROVIDER_NGN`). `fake` is a test checkout page with Pay and
+  "Card declined" buttons for local work and staging before real keys.
+- **Money is in minor units** (cents, kobo). `15000` USD = $150.00.
+- **Never charged twice.** Checkout and "Pay now" need an `Idempotency-Key` (a UUID per click):
+  the same key replays the first answer. Webhooks are de-duplicated by event ID, and a payment
+  is applied under a row lock, so a webhook and the return page can't both count it.
+- **The provider is the source of truth.** A webhook is only a hint: commerce re-fetches the
+  payment, checks the amount and currency, then applies it. A job re-checks payments whose
+  webhook never came, and `POST /v1/orders/:id/sync` checks on demand (the "complete" page).
+- **Installments** (the 12-week program: 3). The first is paid at checkout; the rest are due
+  every 30 days. A reminder goes 3 days before; 3 days late makes the order `overdue`. Members
+  pay with `POST /v1/orders/:id/installments/:n/pay`.
+- **Receipts** get numbers like `RYH-2026-000042`, as JSON or a printable page.
+- **Refunds** by staff (`orders:refund`), full or partial, with an `Idempotency-Key`.
+
+Details: [`apps/commerce/README.md`](apps/commerce/README.md).
+
 ### ⏳ Book and pay for a consultation (how the services will work together)
 
 ```mermaid
@@ -357,15 +413,15 @@ sequenceDiagram
   B->>CO: POST /v1/checkout {consultationId}
   CO-->>B: payment session
   Note over CO: payment provider confirms (webhook)
-  CO-->>MQ: commerce.order.paid.v1
+  CO-->>MQ: commerce.order.confirmed.v1
   MQ->>CA: confirm the consultation
   MQ->>CM: send the receipt
   CA-->>MQ: consultation.booking.confirmed.v1
   MQ->>CM: send the confirmation email + SMS
 ```
 
-_This is the planned design. The payment provider hasn't been chosen yet and will be confirmed
-before anything is built._
+_Commerce is built; consultation is next. The consultation ID travels as checkout item
+`metadata` (e.g. `{ "bookingId": "…" }`) and comes back in the event's `lines`._
 
 ### ⏳ Buy and watch a premium video
 
@@ -379,7 +435,7 @@ sequenceDiagram
   B->>V: GET /v1/videos (free / owned / locked per video)
   B->>CO: POST /v1/checkout {productId}
   Note over CO: payment provider confirms (webhook)
-  CO-->>MQ: commerce.order.paid.v1 {items: [{productType: "video", referenceId}]}
+  CO-->>MQ: commerce.order.confirmed.v1 {lines: [{kind: "video", refId}]}
   MQ->>V: grant access (video_entitlements, idempotent)
   V-->>MQ: video.access.granted.v1 (comms: "Your video is ready")
   B->>V: POST /v1/videos/:id/playback
@@ -434,7 +490,8 @@ ryh-api/
 │   ├── identity/            the identity service
 │   ├── comms/               the comms service (email, SMS, in-app notifications)
 │   ├── video/               the video service (free and premium videos)
-│   └── consultation/, commerce/, learning/, platform/   planned services (empty for now)
+│   ├── commerce/            the commerce service (checkout, payments, installments, orders)
+│   └── consultation/, learning/, platform/   planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
@@ -475,13 +532,15 @@ pnpm install
 # 1. .env: copies .env.example and generates the signing key and TOKEN_HASH_SECRET
 pnpm env:init
 
-# 2. Start Postgres, Redis, RabbitMQ, Mailpit, MinIO and Kong; build; create every service's tables
+# 2. Start Postgres, Redis, RabbitMQ, Mailpit, MinIO and Kong; build; create every service's tables;
+#    add the example products
 pnpm local:up
 
-# 3. Run identity (and, in more terminals, comms and video)
+# 3. Run identity (and, in more terminals, comms, video and commerce)
 pnpm --filter @ryh/identity dev
 pnpm --filter @ryh/comms dev
 pnpm --filter @ryh/video dev
+pnpm --filter @ryh/commerce dev
 
 # 4. (Admin app work) make yourself a super admin; open the printed link in the admin app
 pnpm staff:create --email you@example.com --name "Your Name"
@@ -508,10 +567,10 @@ Emails land in Mailpit (<http://localhost:8025>); texts are printed in the comms
 (`SMS_DRIVER=log`). Sign-up codes and links are also printed in the identity terminal
 (`DEV_LOG_AUTH_SECRETS=true`, local only; identity refuses to start with it in production).
 
-### Adding the video database (machines set up before the video service)
+### Adding the video or commerce database (machines set up before those services)
 
 `infra/postgres/init.sql` only runs when Postgres starts with an empty volume. If your Postgres
-already existed, create video's database once:
+already existed, create the missing database once (for commerce, swap `video` for `commerce`):
 
 ```powershell
 docker compose -f infra/docker-compose.yml exec postgres psql -U ryh_admin -d postgres -c "CREATE ROLE video_svc LOGIN PASSWORD 'video_dev'" -c "CREATE DATABASE video OWNER video_svc" -c "REVOKE CONNECT ON DATABASE video FROM PUBLIC"
@@ -534,28 +593,33 @@ pnpm gateway:reload
 
 ## Everyday commands
 
-| Command                                      | What it does                                            |
-| -------------------------------------------- | ------------------------------------------------------- |
-| `pnpm infra:up` / `infra:down`               | Start / stop local infrastructure                       |
-| `pnpm infra:reset`                           | Stop **and delete** all local data (fresh start)        |
-| `pnpm --filter @ryh/identity dev`            | Run identity with auto-reload                           |
-| `pnpm --filter @ryh/identity test`           | Identity's tests (needs `infra:up`)                     |
-| `pnpm --filter @ryh/identity db:generate`    | Create a migration after changing `db/schema.ts`        |
-| `pnpm --filter @ryh/identity db:migrate`     | Apply migrations locally                                |
-| `pnpm build` / `lint` / `typecheck` / `test` | Run across every package (Turborepo, cached)            |
-| `pnpm format` / `format:check`               | Prettier                                                |
-| `pnpm gateway:check`                         | Kong validates `apps/gateway/kong.template.yml`         |
-| `pnpm gateway:reload`                        | Restart Kong after editing its routes or plugins        |
-| `pnpm gateway:logs`                          | Follow Kong's logs                                      |
-| `pnpm --filter @ryh/identity smoke:gateway`  | End-to-end auth check through Kong                      |
-| `bash scripts/e2e/run-all.sh` (Git Bash)     | Every flow end to end (see `docs/testing-with-curl.md`) |
-| `pnpm --filter @ryh/comms dev`               | Run comms with auto-reload (port 3005)                  |
-| `pnpm --filter @ryh/comms test`              | Comms' tests (needs `infra:up`)                         |
-| `pnpm --filter @ryh/comms db:migrate`        | Apply comms' migrations locally                         |
-| `pnpm --filter @ryh/video dev`               | Run video with auto-reload (port 3007)                  |
-| `pnpm --filter @ryh/video test`              | Video's tests (needs `infra:up`)                        |
-| `pnpm --filter @ryh/video db:generate`       | Video migration after changing its schema               |
-| `pnpm --filter @ryh/video db:migrate`        | Apply video's migrations locally                        |
+| Command                                           | What it does                                            |
+| ------------------------------------------------- | ------------------------------------------------------- |
+| `pnpm infra:up` / `infra:down`                    | Start / stop local infrastructure                       |
+| `pnpm infra:reset`                                | Stop **and delete** all local data (fresh start)        |
+| `pnpm --filter @ryh/identity dev`                 | Run identity with auto-reload                           |
+| `pnpm --filter @ryh/identity test`                | Identity's tests (needs `infra:up`)                     |
+| `pnpm --filter @ryh/identity db:generate`         | Create a migration after changing `db/schema.ts`        |
+| `pnpm --filter @ryh/identity db:migrate`          | Apply migrations locally                                |
+| `pnpm build` / `lint` / `typecheck` / `test`      | Run across every package (Turborepo, cached)            |
+| `pnpm format` / `format:check`                    | Prettier                                                |
+| `pnpm gateway:check`                              | Kong validates `apps/gateway/kong.template.yml`         |
+| `pnpm gateway:reload`                             | Restart Kong after editing its routes or plugins        |
+| `pnpm gateway:logs`                               | Follow Kong's logs                                      |
+| `pnpm --filter @ryh/identity smoke:gateway`       | End-to-end auth check through Kong                      |
+| `bash scripts/e2e/run-all.sh` (Git Bash)          | Every flow end to end (see `docs/testing-with-curl.md`) |
+| `pnpm --filter @ryh/comms dev`                    | Run comms with auto-reload (port 3005)                  |
+| `pnpm --filter @ryh/comms test`                   | Comms' tests (needs `infra:up`)                         |
+| `pnpm --filter @ryh/comms db:migrate`             | Apply comms' migrations locally                         |
+| `pnpm --filter @ryh/video dev`                    | Run video with auto-reload (port 3007)                  |
+| `pnpm --filter @ryh/video test`                   | Video's tests (needs `infra:up`)                        |
+| `pnpm --filter @ryh/video db:generate`            | Video migration after changing its schema               |
+| `pnpm --filter @ryh/video db:migrate`             | Apply video's migrations locally                        |
+| `pnpm --filter @ryh/commerce dev`                 | Run commerce with auto-reload (port 3003)               |
+| `pnpm --filter @ryh/commerce test`                | Commerce's tests (needs `infra:up`)                     |
+| `pnpm --filter @ryh/commerce db:generate`         | Commerce migration after changing its schema            |
+| `pnpm --filter @ryh/commerce db:migrate`          | Apply commerce's migrations locally                     |
+| `pnpm db:seed` (or `--filter @ryh/commerce seed`) | Add the example products (safe to run again)            |
 
 Build the identity image (from the repo root):
 
@@ -618,20 +682,22 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
 
 Everything is automated by two files:
 
-- **`render.yaml`**: a Render Blueprint describing every piece (Kong, identity, comms, Postgres).
+- **`render.yaml`**: a Render Blueprint describing every piece (Kong, identity, comms, commerce,
+  Postgres).
 - **`.github/workflows/ci.yml`**: lint, typecheck, build and test on every pull request and every
   push to `main`.
 
 On every merge to `main`, CI runs; when it passes, Render rebuilds and redeploys only the
 services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
 
-| Piece          | Render type               | Plan | Notes                                                             |
-| -------------- | ------------------------- | ---- | ----------------------------------------------------------------- |
-| `ryh-gateway`  | Web Service (Docker)      | Free | Kong; **the URL the frontend calls**                              |
-| `ryh-identity` | Web Service (Docker)      | Free | Runs its migrations on start (free has no pre-deploy step)        |
-| `ryh-comms`    | Web Service (Docker)      | Free | Creates its `comms` database in `ryh-postgres`, migrates on start |
-| CloudAMQP      | RabbitMQ (outside Render) | Free | Events between services; `RABBITMQ_URL` on identity and comms     |
-| `ryh-postgres` | Render Postgres           | Free | Private-network only; expires after 30 days, no backups           |
+| Piece          | Render type               | Plan | Notes                                                                |
+| -------------- | ------------------------- | ---- | -------------------------------------------------------------------- |
+| `ryh-gateway`  | Web Service (Docker)      | Free | Kong; **the URL the frontend calls**                                 |
+| `ryh-identity` | Web Service (Docker)      | Free | Runs its migrations on start (free has no pre-deploy step)           |
+| `ryh-comms`    | Web Service (Docker)      | Free | Creates its `comms` database in `ryh-postgres`, migrates on start    |
+| `ryh-commerce` | Web Service (Docker)      | Free | Its own `commerce` database in `ryh-postgres`; payments, orders      |
+| CloudAMQP      | RabbitMQ (outside Render) | Free | Events between services; `RABBITMQ_URL` on identity, comms, commerce |
+| `ryh-postgres` | Render Postgres           | Free | Private-network only; expires after 30 days, no backups              |
 
 ### First-time setup (once)
 
@@ -652,6 +718,20 @@ accepts Render's services, so `staff:create` can't reach it. Instead, set
 `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` on `ryh-identity`. On its next start, while
 there are no staff at all, identity invites that person (the email goes out through comms; with
 `DEV_LOG_AUTH_SECRETS=true` the link is also in identity's logs). After that it does nothing.
+
+**Payments on staging.** `ryh-commerce` starts with `PAYMENT_PROVIDER_USD=fake` and
+`PAYMENT_PROVIDER_NGN=fake`: checkout opens a test page with Pay / Card declined buttons, and
+`SEED_SAMPLE_PRODUCTS=true` adds the example products. To switch to real test payments:
+
+1. **Stripe** (test mode) → Developers → API keys: copy the secret key (`sk_test_…`) into
+   `STRIPE_SECRET_KEY`. Developers → Webhooks → Add endpoint:
+   `https://ryh-gateway.onrender.com/v1/webhooks/stripe`, events `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+   `checkout.session.expired`, `refund.updated`, `refund.failed`; copy its signing secret
+   (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`. Set `PAYMENT_PROVIDER_USD=stripe`.
+2. **Paystack** (test mode) → Settings → API Keys & Webhooks: copy the test secret key into
+   `PAYSTACK_SECRET_KEY` and set the webhook URL to
+   `https://ryh-gateway.onrender.com/v1/webhooks/paystack`. Set `PAYMENT_PROVIDER_NGN=paystack`.
 
 **video isn't deployed yet.** Until it is, Kong's `VIDEO_URL` defaults to
 `http://video.invalid`, so `/v1/videos` answers `502` on staging. To deploy it: add an

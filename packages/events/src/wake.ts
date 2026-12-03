@@ -2,8 +2,8 @@ import type { Logger } from '@ryh/logger';
 
 /**
  * Pings other services' health checks, at most once a minute. Render's free services sleep after
- * 15 minutes without HTTP traffic, and a sleeping comms can't read RabbitMQ, so identity wakes it
- * whenever it publishes events (the events wait safely in RabbitMQ meanwhile). Harmless anywhere
+ * 15 minutes without HTTP traffic, and a sleeping comms can't read RabbitMQ, so services that
+ * publish events (identity, commerce) wake it (the events wait safely in RabbitMQ meanwhile). Harmless anywhere
  * else; on paid hosting WAKE_URLS is simply left empty.
  */
 export function createWaker(

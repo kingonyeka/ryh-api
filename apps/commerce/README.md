@@ -1,0 +1,154 @@
+# commerce service
+
+Takes **every payment** on the platform: consultations, premium videos and the 12-week program.
+Other services never touch money; they sell a commerce **product** that points at their own ID
+(`kind` + `refId`) and react to commerce's events.
+
+|               |                                                                                   |
+| ------------- | --------------------------------------------------------------------------------- |
+| Package       | `@ryh/commerce`                                                                   |
+| Port          | **3003**                                                                          |
+| Database      | `commerce` (login `commerce_svc`)                                                 |
+| Events out    | `commerce.*` through the outbox → RabbitMQ (`ryh.events`)                         |
+| Gateway paths | `/v1/products`, `/v1/checkout`, `/v1/orders`, `/v1/webhooks`, `/v1/dev/checkout`, |
+|               | `/v1/admin/orders`, `/v1/admin/products`                                          |
+| Providers     | USD → **Stripe** Checkout, NGN → **Paystack**; `fake` (test page) locally/staging |
+
+## Run it
+
+```powershell
+pnpm infra:up
+pnpm --filter @ryh/commerce db:migrate
+pnpm --filter @ryh/commerce seed       # example products: consultation, video, 12-week program
+pnpm --filter @ryh/commerce dev        # http://localhost:3003/health/ready
+```
+
+With `PAYMENT_PROVIDER_USD=fake` and `PAYMENT_PROVIDER_NGN=fake` (the `.env.example` default),
+checkout opens `http://localhost:8000/v1/dev/checkout/PAY-…`, a page with **Pay** and **Card
+declined** buttons. No keys, no real money. End to end: `bash scripts/e2e/14-commerce.sh`.
+
+Tests: `pnpm --filter @ryh/commerce test`. Stop `commerce dev` first: its background jobs use the
+same database and can race the job tests.
+
+## Layout
+
+```
+src/
+  payments/             one driver per provider, same interface (PaymentDriver)
+    stripe.ts             Checkout Sessions, signature check (Stripe-Signature, 5-minute window)
+    paystack.ts           transaction/initialize + verify, signature check (x-paystack-signature)
+    fake.ts               the test provider (local, tests, staging before keys)
+    providers.ts          currency → driver
+  shared/
+    idempotency.ts        Idempotency-Key handling (replay, 409 in progress, 422 reused)
+    money.ts              splitting into installments, formatting (₦, $)
+    outbox.ts, events.ts  events saved in the same transaction as the change
+  modules/
+    products/           catalog, prices per currency, sample products
+    orders/             checkout, pay an installment, cancel, history, receipts
+    payments/           webhooks, applying a payment, reconciliation, refunds
+    admin/              orders (search, summary, sync, refund, cancel), products, prices
+    jobs/               expire checkouts, re-check stale payments, reminders, overdue, clean-up
+    dev/                the fake provider's checkout page
+  db/schema.ts          products, prices, orders, order_lines, installments, payments, refunds,
+                        idempotency_keys, webhook_events, outbox_messages
+```
+
+## How a payment works
+
+1. `POST /v1/checkout` (with an `Idempotency-Key`) creates, in **one transaction**: the order,
+   its lines (price copied, so later price changes don't affect it), its installments and a
+   `pending` payment. Then it asks the provider for a hosted checkout and returns its URL.
+2. The member pays on Stripe's or Paystack's page and comes back to
+   `APP_URL/checkout/complete?order=…`. That page calls `POST /v1/orders/:id/sync`.
+3. The provider sends a signed webhook to `/v1/webhooks/stripe` or `/v1/webhooks/paystack`.
+4. Either way, commerce **re-fetches the payment from the provider**, checks the amount and
+   currency, then applies it under a row lock (`SELECT … FOR UPDATE`): the payment gets a
+   receipt number, the installment is paid, the order moves on, and events go to the outbox.
+   Whatever arrives second finds it already applied and does nothing.
+
+### The rules that keep money right
+
+| Risk                                    | What prevents it                                                            |
+| --------------------------------------- | --------------------------------------------------------------------------- |
+| Double click / retry creates two orders | `Idempotency-Key`: same key + body → the first answer again (24 h)          |
+| Same key reused for a different request | `422 idempotency_key_reused`                                                |
+| Two requests with one key at once       | `409 request_in_progress`                                                   |
+| Webhook delivered twice                 | `webhook_events` (provider + event ID) is unique                            |
+| Forged webhook                          | HMAC signature over the raw body; Stripe's older than 5 minutes refused     |
+| Webhook and return page race            | Row lock on the order; a payment is applied once                            |
+| Webhook never arrives                   | A job re-checks pending payments older than 2 minutes; `sync` endpoint      |
+| Paid less than asked / wrong currency   | Payment marked failed ("Amount mismatch"), order unchanged, logged          |
+| Paid after the order was cancelled      | The provider wins: the order is reinstated (`commerce.order.reinstated.v1`) |
+| Refund retried                          | Refunds also need an `Idempotency-Key`; Paystack refuses a repeat           |
+| Rounding in installments                | Integer minor units; the remainder goes on the first installment            |
+
+### Order statuses
+
+```
+pending_payment ──first payment──▶ active ──last installment──▶ paid
+      │                              │  ▲                          │
+      │ cancel / checkout expired    │  │ paid                     │ full refund
+      ▼                              ▼  │                          ▼
+  cancelled                         overdue                     refunded
+```
+
+Paying in full skips `active`: one payment takes the order straight to `paid`.
+
+### Installments
+
+- Allowed per price (`maxInstallments`; the 12-week program: 3). `installments: 3` at checkout.
+- Installment 1 is paid at checkout. The next ones are due every `INSTALLMENT_INTERVAL_DAYS`
+  (30) **from the first payment**.
+- `INSTALLMENT_REMINDER_DAYS` (3) before: `commerce.installment.due.v1` (email with "Pay now").
+- `INSTALLMENT_GRACE_DAYS` (3) after: the order becomes `overdue`
+  (`commerce.installment.overdue.v1`). Paying catches it up.
+- Members pay with `POST /v1/orders/:id/installments/:n/pay`, in order. Cards aren't charged
+  automatically yet (that needs saved cards: a later step).
+
+## Events
+
+All carry the order: `orderId`, `reference`, `userId`, `email`, `status`, `currency`, `total`,
+`amountPaid`, `paymentPlan`, `installmentCount` and `lines: [{ productId, kind, refId, name,
+metadata }]`. Payment, installment and refund events add their own fields.
+
+| Event                             | When                                        |
+| --------------------------------- | ------------------------------------------- |
+| `commerce.order.confirmed.v1`     | First payment in: **grant access here**     |
+| `commerce.order.paid.v1`          | Paid in full                                |
+| `commerce.order.cancelled.v1`     | Cancelled (member, expired checkout, staff) |
+| `commerce.order.reinstated.v1`    | A late payment revived a cancelled order    |
+| `commerce.order.refunded.v1`      | Fully refunded: **revoke access here**      |
+| `commerce.payment.succeeded.v1`   | Any payment (comms sends the receipt)       |
+| `commerce.payment.failed.v1`      | Declined                                    |
+| `commerce.installment.due.v1`     | Reminder before an installment              |
+| `commerce.installment.overdue.v1` | Installment late                            |
+| `commerce.refund.succeeded.v1`    | A refund went through                       |
+
+## Selling something from another service
+
+1. Create a product (admin app, or `POST /v1/admin/products`) with `kind` (`consultation`,
+   `video`, `program`, `other`) and `refId` = your ID (e.g. the video's ID).
+2. The frontend finds it with `GET /v1/products?kind=video&refId=…` and checks out. Per-order
+   details (e.g. `{ "bookingId": "…" }`) go in the item's `metadata`.
+3. Your service consumes `commerce.order.confirmed.v1` / `refunded.v1` / `cancelled.v1` and
+   reads its lines (`kind` + `refId` + `metadata`). Handle each event ID once.
+
+## Settings
+
+| Variable                                             | Default                 |                                                |
+| ---------------------------------------------------- | ----------------------- | ---------------------------------------------- |
+| `PAYMENT_PROVIDER_USD`                               | `stripe`                | `stripe`, `fake` or `off`                      |
+| `PAYMENT_PROVIDER_NGN`                               | `paystack`              | `paystack`, `fake` or `off`                    |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`         | —                       | required when USD uses Stripe                  |
+| `PAYSTACK_SECRET_KEY`                                | —                       | required when NGN uses Paystack                |
+| `ALLOW_FAKE_PAYMENTS`                                | `false`                 | `fake` is refused in production unless `true`  |
+| `APP_URL`                                            | —                       | where members come back after paying           |
+| `PUBLIC_API_URL`                                     | `http://localhost:8000` | the gateway (links on the fake checkout page)  |
+| `CHECKOUT_EXPIRY_MINUTES`                            | `30`                    | an unpaid checkout link stops working          |
+| `INSTALLMENT_INTERVAL_DAYS` / `REMINDER_` / `GRACE_` | `30` / `3` / `3`        |                                                |
+| `SEED_SAMPLE_PRODUCTS`                               | `false`                 | add the example products at start-up (staging) |
+| `JOBS_INTERVAL_MS`                                   | `60000`                 | how often the background jobs run              |
+
+Webhook URLs to give the providers: `https://<gateway>/v1/webhooks/stripe` and
+`https://<gateway>/v1/webhooks/paystack`. Endpoints: [API reference → Payments](../../docs/api-reference.md#payments-commerce).

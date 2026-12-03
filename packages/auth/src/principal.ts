@@ -13,6 +13,8 @@ export interface Principal {
   permissions: ReadonlySet<string>;
   /** Unique token ID (jti), useful in audit logs. */
   tokenId: string;
+  /** The member's email (client tokens), e.g. for payment receipts. Not for authorisation. */
+  email?: string;
 }
 
 /** Custom claims we put in every access token, next to the standard ones. */
@@ -20,6 +22,7 @@ export interface AccessTokenClaims {
   typ: ActorType;
   sid?: string;
   perms: string[];
+  email?: string;
 }
 
 export const ACCESS_TOKEN_ALGORITHM = 'ES256';

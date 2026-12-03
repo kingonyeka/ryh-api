@@ -1,7 +1,7 @@
 # entitlements
 
-RabbitMQ consumers for `commerce.order.paid.v1` (grant access to each item with
-`productType: "video"`) and `commerce.order.refunded.v1` (revoke that order's access).
+RabbitMQ consumers for `commerce.order.confirmed.v1` (grant access to each line with
+`kind: "video"`) and `commerce.order.refunded.v1` (revoke that order's access).
 Record every handled `eventId` in `processed_events` in the same transaction, so a repeated
 event does nothing. Publish `video.access.granted.v1` through the outbox.
 

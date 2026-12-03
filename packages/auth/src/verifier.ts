@@ -56,7 +56,8 @@ export function createTokenVerifier({
         throw invalid();
       }
 
-      const { sub, jti, typ, sid, perms } = payload as jwt.JwtPayload & Record<string, unknown>;
+      const { sub, jti, typ, sid, perms, email } = payload as jwt.JwtPayload &
+        Record<string, unknown>;
       if (
         typeof sub !== 'string' ||
         typeof jti !== 'string' ||
@@ -73,6 +74,7 @@ export function createTokenVerifier({
         permissions: new Set(perms),
         tokenId: jti,
         ...(typeof sid === 'string' ? { sessionId: sid } : {}),
+        ...(typeof email === 'string' ? { email } : {}),
       };
     },
   };

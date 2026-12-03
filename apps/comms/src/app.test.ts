@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
+import { commerceNotifications, formatMoney } from './catalog/commerce';
 import { staffNotifications } from './catalog/staff';
 import { renderEmail } from './catalog/templates/layout';
 import { createTestContext, migrate } from './test/helpers';
@@ -58,6 +59,47 @@ describe('catalog', () => {
     const invite = staffNotifications[0]!.render(payload, payload, { appUrl: '' });
     expect(invite.email?.text).toContain('as Support');
     expect(invite.email?.text).toContain('expires in 72 hours');
+  });
+
+  it('sends receipts, reminders and refunds for commerce', () => {
+    const payload = {
+      orderId: 'o1',
+      reference: 'ORD-7KQ4M2XD',
+      userId: 'u1',
+      email: 'order@ryh.test',
+      currency: 'NGN',
+      total: 9_000_000,
+      installmentCount: 3,
+      lines: [{ name: '12-week program' }],
+      amount: 3_000_000,
+      receiptNumber: 'RYH-2026-000042',
+      installmentNumber: 2,
+      nextDueAt: '2027-01-15T10:00:00.000Z',
+      dueAt: '2027-01-15T10:00:00.000Z',
+      reason: 'Declined',
+    };
+    expect(formatMoney(123456, 'USD')).toBe('$1,234.56');
+    const contact = { userId: 'u1', fullName: 'Lee Owonikoko', email: 'lee@ryh.test' } as never;
+    for (const definition of commerceNotifications) {
+      expect(definition.category).toBe('paymentsAndReceipts');
+      const recipient = definition.recipient(payload, contact)!;
+      expect(recipient).toMatchObject({ userId: 'u1', email: 'lee@ryh.test' });
+      // No copy of the contact yet: the order's email is used.
+      expect(definition.recipient(payload, undefined)).toMatchObject({ email: 'order@ryh.test' });
+      const rendered = definition.render(payload, recipient, { appUrl: 'https://app.test' });
+      expect(rendered.email?.text).toContain('₦30,000.00');
+      expect(rendered.inApp?.link).toBe('/orders/o1');
+    }
+    const receipt = commerceNotifications[0]!.render(payload, { fullName: 'Lee' }, { appUrl: '' });
+    expect(receipt.email?.subject).toBe('Receipt RYH-2026-000042 · ₦30,000.00');
+    expect(receipt.email?.text).toContain('installment 2 of 3');
+    expect(receipt.email?.text).toContain('January 15, 2027');
+    const full = commerceNotifications[0]!.render(
+      { ...payload, installmentCount: 1, nextDueAt: null, lines: [{ name: 'A' }, { name: 'B' }] },
+      { fullName: 'Lee' },
+      { appUrl: '' },
+    );
+    expect(full.email?.text).toContain('for A and more.');
   });
 
   it('renders plain-text versions of every email', () => {
