@@ -25,7 +25,7 @@ pnpm --filter @ryh/commerce dev        # http://localhost:3003/health/ready
 
 With `PAYMENT_PROVIDER_USD=fake` and `PAYMENT_PROVIDER_NGN=fake` (the `.env.example` default),
 checkout opens `http://localhost:8000/v1/dev/checkout/PAY-…`, a page with **Pay** and **Card
-declined** buttons. No keys, no real money. End to end: `bash scripts/e2e/14-commerce.sh`.
+declined** buttons. No keys, no real money. End to end (Git Bash): `bash scripts/e2e/run-all.sh 14 15 16 17 18`.
 
 Tests: `pnpm --filter @ryh/commerce test`. Stop `commerce dev` first: its background jobs use the
 same database and can race the job tests.
