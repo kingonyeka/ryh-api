@@ -121,7 +121,7 @@ export class AccountService {
   }
 }
 
-function toAddress(profile: UserProfile | undefined) {
+export function toAddress(profile: UserProfile | undefined) {
   if (!profile) return null;
   const address = {
     line1: profile.addressLine1,
@@ -134,7 +134,7 @@ function toAddress(profile: UserProfile | undefined) {
   return Object.values(address).some(Boolean) ? address : null;
 }
 
-function toEmergencyContact(profile: UserProfile | undefined) {
+export function toEmergencyContact(profile: UserProfile | undefined) {
   if (!profile?.emergencyContactName) return null;
   return {
     name: profile.emergencyContactName,

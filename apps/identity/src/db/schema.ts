@@ -1,10 +1,12 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -243,6 +245,177 @@ export const notificationPreferences = pgTable('notification_preferences', {
   updatedAt: updatedAt(),
 });
 
+// ── Staff (the admin app) ────────────────────────────────────────────────────────────────────
+// Staff are kept apart from members: their own table, password, 2FA, sessions and cookie.
+// Nobody signs up as staff. The first super admin is created with `pnpm staff:create`; every
+// other staff member is invited by someone with the staff:manage permission.
+
+/** invited: invite sent, password not set yet · active: can sign in · deactivated: blocked */
+export const staffStatus = pgEnum('staff_status', ['invited', 'active', 'deactivated']);
+
+/** What an emailed staff link is for. */
+export const staffTokenPurpose = pgEnum('staff_token_purpose', ['invite', 'password_reset']);
+
+/** setup: must add an authenticator app first · verify: enter the 6-digit code */
+export const staffMfaStep = pgEnum('staff_mfa_step', ['setup', 'verify']);
+
+export const staffMembers = pgTable(
+  'staff_members',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Lowercase and trimmed. */
+    email: text('email').notNull(),
+    fullName: text('full_name').notNull(),
+    status: staffStatus('status').notNull().default('invited'),
+    /** Who sent the invite. Null for the first super admin (created from the terminal). */
+    invitedById: uuid('invited_by_id'),
+    lastLoginAt: timestamptz('last_login_at'),
+    deactivatedAt: timestamptz('deactivated_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex('staff_members_email_key').on(table.email)],
+);
+
+/** Password and authenticator (2FA) data, kept apart so it is never loaded by accident. */
+export const staffCredentials = pgTable('staff_credentials', {
+  staffId: uuid('staff_id')
+    .primaryKey()
+    .references(() => staffMembers.id, { onDelete: 'cascade' }),
+  passwordHash: text('password_hash').notNull(),
+  passwordChangedAt: timestamptz('password_changed_at').notNull().defaultNow(),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: timestamptz('locked_until'),
+  /** The authenticator secret, encrypted (AES-256-GCM). Null until 2FA is set up. */
+  totpSecret: text('totp_secret'),
+  /** A secret shown during set-up, kept until the first code from it is confirmed. */
+  totpPendingSecret: text('totp_pending_secret'),
+  totpEnabledAt: timestamptz('totp_enabled_at'),
+  /** The 30-second step of the last code used, so the same code can't be used twice. */
+  totpLastStep: bigint('totp_last_step', { mode: 'number' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** One-time recovery codes for a lost phone. Only HMACs are stored; each works once. */
+export const staffRecoveryCodes = pgTable(
+  'staff_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    staffId: uuid('staff_id')
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamptz('used_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('staff_recovery_codes_staff_idx').on(table.staffId)],
+);
+
+/**
+ * A named set of permissions, e.g. "Coach" or "Support". The super admin role (key super_admin)
+ * is created by the migration, holds '*' (every permission) and can't be edited or deleted.
+ */
+export const roles = pgTable(
+  'roles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Stable slug, e.g. support_lead. */
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    /** Permission strings from @ryh/auth PERMISSIONS, or ['*'] for all of them. */
+    permissions: text('permissions').array().notNull().default([]),
+    /** Created by the system: can't be edited or deleted. */
+    isSystem: boolean('is_system').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex('roles_key_key').on(table.key)],
+);
+
+export const staffRoles = pgTable(
+  'staff_roles',
+  {
+    staffId: uuid('staff_id')
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: 'cascade' }),
+    roleId: uuid('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.staffId, table.roleId] }),
+    index('staff_roles_role_idx').on(table.roleId),
+  ],
+);
+
+/** Invite and reset-password links for staff. Only HMACs are stored; each works once. */
+export const staffTokens = pgTable(
+  'staff_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    staffId: uuid('staff_id')
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: 'cascade' }),
+    purpose: staffTokenPurpose('purpose').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    consumedAt: timestamptz('consumed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('staff_tokens_staff_purpose_idx').on(table.staffId, table.purpose),
+    uniqueIndex('staff_tokens_hash_key').on(table.tokenHash),
+  ],
+);
+
+/**
+ * The step between "password correct" and "signed in": the staff member must enter an
+ * authenticator code (or set one up). Short-lived, and closed after 5 wrong codes.
+ */
+export const staffMfaChallenges = pgTable(
+  'staff_mfa_challenges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    staffId: uuid('staff_id')
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: 'cascade' }),
+    step: staffMfaStep('step').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamptz('expires_at').notNull(),
+    consumedAt: timestamptz('consumed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('staff_mfa_challenges_hash_key').on(table.tokenHash)],
+);
+
+/** One row per signed-in admin browser. Same rotation and theft detection as member sessions. */
+export const staffSessions = pgTable(
+  'staff_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    staffId: uuid('staff_id')
+      .notNull()
+      .references(() => staffMembers.id, { onDelete: 'cascade' }),
+    refreshTokenHash: text('refresh_token_hash').notNull(),
+    previousRefreshTokenHash: text('previous_refresh_token_hash'),
+    userAgent: text('user_agent'),
+    ipAddress: text('ip_address'),
+    createdAt: createdAt(),
+    lastUsedAt: timestamptz('last_used_at').notNull().defaultNow(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    revokedAt: timestamptz('revoked_at'),
+  },
+  (table) => [
+    index('staff_sessions_staff_idx').on(table.staffId),
+    uniqueIndex('staff_sessions_refresh_token_hash_key').on(table.refreshTokenHash),
+    index('staff_sessions_previous_refresh_token_hash_idx').on(table.previousRefreshTokenHash),
+  ],
+);
+
 /**
  * Transactional outbox: events (e.g. "send this sign-up code") are saved in the same
  * transaction as the change that caused them, then published to RabbitMQ for the comms
@@ -271,6 +444,14 @@ export const schema = {
   userProfiles,
   contactChanges,
   notificationPreferences,
+  staffMembers,
+  staffCredentials,
+  staffRecoveryCodes,
+  roles,
+  staffRoles,
+  staffTokens,
+  staffMfaChallenges,
+  staffSessions,
   outboxMessages,
 };
 export type IdentitySchema = typeof schema;
@@ -279,3 +460,5 @@ export type User = typeof users.$inferSelect;
 export type Registration = typeof registrations.$inferSelect;
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type ContactChange = typeof contactChanges.$inferSelect;
+export type StaffMember = typeof staffMembers.$inferSelect;
+export type Role = typeof roles.$inferSelect;

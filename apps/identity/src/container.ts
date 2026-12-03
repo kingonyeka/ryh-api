@@ -52,6 +52,7 @@ export function createContainer(config: IdentityConfig): Container {
   const settings: AppSettings = {
     tokenHashSecret: config.TOKEN_HASH_SECRET,
     appUrl: config.APP_URL,
+    adminAppUrl: config.ADMIN_APP_URL,
     corsOrigins: config.CORS_ORIGINS,
     corsViaGateway: config.CORS_VIA_GATEWAY,
     gatewaySecret: config.GATEWAY_SECRET,

@@ -16,6 +16,20 @@ export const IdentityEvents = {
   contactChanged: 'identity.contact.changed.v1',
   /** The full new preferences, so comms keeps its own copy. */
   notificationPreferencesUpdated: 'identity.notification_preferences.updated.v1',
+  /** A member account was disabled or re-enabled by staff. */
+  userDisabled: 'identity.user.disabled.v1',
+  userEnabled: 'identity.user.enabled.v1',
+
+  // Staff (admin app). Payloads use staffId, never userId: staff aren't members.
+  /** Invite email with the "Set up your account" link (also sent by `staff:create`). */
+  staffInvited: 'identity.staff.invited.v1',
+  staffPasswordResetRequested: 'identity.staff_password_reset.requested.v1',
+  staffPasswordChanged: 'identity.staff.password_changed.v1',
+  /** An admin removed someone's authenticator; they set up a new one at next log-in. */
+  staffMfaReset: 'identity.staff.mfa_reset.v1',
+  /** Roles, name or status changed (for the audit log). */
+  staffUpdated: 'identity.staff.updated.v1',
+  roleChanged: 'identity.role.changed.v1',
 } as const;
 
 export type IdentityEventType = (typeof IdentityEvents)[keyof typeof IdentityEvents];

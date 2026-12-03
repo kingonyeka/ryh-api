@@ -39,6 +39,15 @@ import { RegistrationService } from './modules/registration/registration.service
 import type { CookieSettings } from './modules/sessions/cookies';
 import { sessionRouter } from './modules/sessions/session.routes';
 import { SessionService } from './modules/sessions/session.service';
+import { MemberAdminService } from './modules/staff/member-admin.service';
+import { StaffAccountService } from './modules/staff/staff-account.service';
+import { StaffAdminService } from './modules/staff/staff-admin.service';
+import { adminRouter, staffAccountRouter } from './modules/staff/staff-admin.routes';
+import { staffAuthRouter } from './modules/staff/staff-auth.routes';
+import { StaffAuthService } from './modules/staff/staff-auth.service';
+import { StaffSessionService } from './modules/staff/staff-session.service';
+import { StaffTokens } from './modules/staff/staff-tokens';
+import { SecretBox } from './modules/staff/totp';
 import { createTokenHasher } from './shared/crypto';
 import { OneTimeTokens } from './shared/one-time-tokens';
 import type { FileStorage } from './storage/file-storage';
@@ -47,6 +56,8 @@ export interface AppSettings {
   tokenHashSecret: string;
   /** The client web app, used to build links in emails. */
   appUrl: string;
+  /** The admin web app, for staff invite and reset links. */
+  adminAppUrl: string;
   corsOrigins: readonly string[];
   /** Kong adds the CORS headers, so identity must not (default false: identity adds them). */
   corsViaGateway?: boolean;
@@ -128,6 +139,30 @@ export function createApp({
   });
   const notificationPreferences = new NotificationPreferencesService(db, account);
 
+  // Staff (admin app): sign-in with 2FA, the team, roles, and member administration.
+  const staffSessions = new StaffSessionService(db, signer, hashToken);
+  const staffTokens = new StaffTokens(db, hashToken);
+  const staffDeps = {
+    db,
+    sessions: staffSessions,
+    tokens: staffTokens,
+    logger,
+    adminAppUrl: settings.adminAppUrl,
+    exposeSecretsInLogs: settings.exposeSecretsInLogs,
+  };
+  const staffAuth = new StaffAuthService({
+    ...staffDeps,
+    hashToken,
+    secrets: new SecretBox(settings.tokenHashSecret),
+  });
+  const staffRouters = {
+    db,
+    verifier,
+    account: new StaffAccountService(db, staffSessions, staffAuth),
+    admin: new StaffAdminService(staffDeps),
+    members: new MemberAdminService(db, sessions, storage),
+  };
+
   const app = createBaseApp({ logger });
   // Lets every sign-in response include the photo URL (see sendSession).
   app.locals.photoUrl = (key: string) => storage.publicUrl(key);
@@ -154,6 +189,17 @@ export function createApp({
   app.use(accountRouter({ account, photos, passwords, verifier }));
   app.use(contactChangeRouter(contactChanges, verifier));
   app.use(notificationPreferencesRouter(notificationPreferences, verifier));
+  app.use(
+    staffAuthRouter({
+      db,
+      auth: staffAuth,
+      sessions: staffSessions,
+      cookies: settings.cookies,
+      allowedOrigins: settings.corsOrigins,
+    }),
+  );
+  app.use(staffAccountRouter(staffRouters));
+  app.use(adminRouter(staffRouters));
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

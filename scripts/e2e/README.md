@@ -11,7 +11,7 @@ bash scripts/e2e/run-all.sh 05 09      # only some flows (by number)
 ```
 
 Before running: `pnpm infra:up`, then `pnpm --filter @ryh/identity dev` and
-`pnpm --filter @ryh/comms dev` (and `@ryh/video` for 11).
+`pnpm --filter @ryh/comms dev` (and `@ryh/video` for 11). 13 needs `ADMIN_APP_URL` in `.env`.
 
 | Script                           | What it checks                                                                                                                                                                                            |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,6 +28,7 @@ Before running: `pnpm infra:up`, then `pnpm --filter @ryh/identity dev` and
 | `10-notifications.sh`            | The bell: paging, unread count, mark one/all read, unknown and invalid IDs, a new "Password updated" arrives                                                                                              |
 | `11-videos.sh`                   | Public catalog, with a token, broken token, unknown and invalid video, a video's page                                                                                                                     |
 | `12-gateway.sh`                  | CORS preflight, request ID pass-through, rate-limit headers, 1 MB body limit, direct calls to identity refused                                                                                            |
+| `13-staff.sh`                    | Admin app (local only): `staff:create` → accept invite → set up 2FA → log in with a code and a recovery code; roles, inviting a colleague, members list, safety rules                                     |
 
 Every script makes sure Lee's account exists (signing up if needed) and leaves it as it found
 it: the password, email, phone and notification settings are put back. Tests that would harm

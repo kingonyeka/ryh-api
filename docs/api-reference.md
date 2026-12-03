@@ -3,8 +3,9 @@
 Everything the frontend needs to call the API: base URLs, how sign-in and tokens work, every
 endpoint, and every error code.
 
-**Services covered so far:** identity (authentication + account), comms (the notification
-bell) and video (the catalog). This file grows with each service.
+**Services covered so far:** identity (authentication, account, and the admin app's staff
+sign-in, team, roles and members), comms (the notification bell) and video (the catalog). This
+file grows with each service.
 
 ---
 
@@ -25,6 +26,8 @@ bell) and video (the catalog). This file grows with each service.
    - [Account](#account)
    - [Videos (video service, in progress)](#videos-video-service-in-progress)
    - [Notifications (the bell)](#notifications-the-bell)
+   - [Admin app: staff sign-in](#admin-app-staff-sign-in)
+   - [Admin app: team, roles and members](#admin-app-team-roles-and-members)
    - [System](#system)
 6. [Error codes](#error-codes)
 7. [Open questions for frontend](#open-questions-for-frontend)
@@ -844,6 +847,133 @@ Opened one. Returns the notification with `readAt` and the new `unreadCount`.
 #### `POST /v1/notifications/read-all` 🔑
 
 "Mark all read". `{ "updated": 2, "unreadCount": 0 }`.
+
+### Admin app: staff sign-in
+
+For the **admin web app** only. Staff are separate from members: their own accounts, cookie and
+endpoints (`/v1/staff/*`). Nobody signs up as staff: the first super admin is created by the
+backend team, and everyone else is invited. **Every staff member must use an authenticator app**
+(Google Authenticator, Microsoft Authenticator, 1Password…).
+
+How it works:
+
+```
+Invite email → "Set up your account" (password) → scan QR code → 6-digit code → signed in
+Log in       → email + password → 6-digit code (or a recovery code) → signed in
+```
+
+- A correct password doesn't sign you in. It returns `{ mfa, mfaToken, mfaTokenExpiresAt }`.
+  `mfa: "setup"` means show the QR code screen; `"verify"` means ask for the code. The
+  `mfaToken` lasts **5 minutes and 5 wrong codes**; after that, `401 mfa_token_invalid` → back
+  to the log-in screen.
+- Signed in = `{ accessToken, accessTokenExpiresAt, staff }` plus an httpOnly cookie
+  `ryh_staff_refresh` (path `/v1/staff/auth`). Same pattern as members: keep the access token in
+  memory, call `POST /v1/staff/auth/refresh` on app start and when it expires. Sessions end
+  after 12 hours or when the browser closes.
+- `staff.permissions` (e.g. `["members:read", "staff:manage"]`) tells the admin app which
+  sections and buttons to show. The API checks them again on every request.
+- The admin app's URL must be in `CORS_ORIGINS` (locally `http://localhost:3100`).
+
+The `staff` object (also `GET /v1/staff/me` and every item in the staff list):
+
+```json
+{
+  "id": "…",
+  "email": "ada@reclaimyourhealth.com",
+  "fullName": "Ada Obi",
+  "status": "active",
+  "roles": [{ "id": "…", "key": "support", "name": "Support" }],
+  "permissions": ["members:manage", "members:read"],
+  "mfaEnabled": true,
+  "inviteExpiresAt": null,
+  "lastLoginAt": "2026-12-03T09:12:00.000Z",
+  "passwordChangedAt": "2026-12-01T10:00:00.000Z",
+  "deactivatedAt": null,
+  "createdAt": "2026-12-01T09:58:00.000Z"
+}
+```
+
+`status` is `invited` (hasn't set a password yet), `active` or `deactivated`.
+
+| Endpoint                                      | Body                                                 | Answer                                                                                 |
+| --------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `POST /v1/staff/auth/login` 🔓                | `{ email, password }`                                | `200 { mfa, mfaToken, mfaTokenExpiresAt }`                                             |
+| `POST /v1/staff/auth/mfa/setup` 🔓            | `{ mfaToken }`                                       | `200 { secret, otpauthUrl }`: draw `otpauthUrl` as a QR code; show `secret` for typing |
+| `POST /v1/staff/auth/mfa/setup/confirm` 🔓    | `{ mfaToken, code }`                                 | Signed in, plus `recoveryCodes` (10, **shown once**)                                   |
+| `POST /v1/staff/auth/mfa/verify` 🔓           | `{ mfaToken, code }` or `{ mfaToken, recoveryCode }` | Signed in (`recoveryCodesRemaining` when a recovery code was used)                     |
+| `POST /v1/staff/auth/refresh` 🍪              | —                                                    | `200 { accessToken, accessTokenExpiresAt }`                                            |
+| `POST /v1/staff/auth/logout` 🍪               | —                                                    | `204`                                                                                  |
+| `POST /v1/staff/auth/invite/check` 🔓         | `{ token }` (from `/auth/accept-invite?token=…`)     | `200 { email, fullName, expiresAt }`                                                   |
+| `POST /v1/staff/auth/invite/accept` 🔓        | `{ token, password, fullName? }`                     | `200 { mfa: "setup", mfaToken, … }` → QR code screen                                   |
+| `POST /v1/staff/auth/password/forgot` 🔓      | `{ email }`                                          | Always `202 { email, resendAvailableAt }`                                              |
+| `POST /v1/staff/auth/password/reset/check` 🔓 | `{ token }` (from `/auth/reset-password?token=…`)    | `200 { email }`                                                                        |
+| `POST /v1/staff/auth/password/reset` 🔓       | `{ token, password }`                                | `200 { passwordUpdated: true }`; every admin session ends                              |
+| `GET /v1/staff/me` 🔑                         | —                                                    | `200 staff`                                                                            |
+| `PATCH /v1/staff/me` 🔑                       | `{ fullName }`                                       | `200 staff`                                                                            |
+| `POST /v1/staff/me/password` 🔑               | `{ currentPassword, newPassword }`                   | `200 { passwordUpdated, passwordChangedAt }`; other sessions end                       |
+| `POST /v1/staff/me/recovery-codes` 🔑         | `{ code }` (a current 6-digit code)                  | `200 { recoveryCodes }` (the old ones stop working)                                    |
+
+Links in staff emails point to the admin app: `/auth/accept-invite?token=…` (72 hours) and
+`/auth/reset-password?token=…` (30 minutes).
+
+| Error                     | When                                                           |
+| ------------------------- | -------------------------------------------------------------- |
+| `401 invalid_credentials` | Wrong email or password (the same answer for both, on purpose) |
+| `423 account_locked`      | 5 wrong passwords: paused 15 minutes (`retryAfterSeconds`)     |
+| `403 account_disabled`    | The staff member was deactivated                               |
+| `401 mfa_code_invalid`    | Wrong or already-used code (`attemptsRemaining`)               |
+| `401 mfa_token_invalid`   | The 2FA step expired or had 5 wrong codes: log in again        |
+| `400 mfa_wrong_step`      | Called setup when 2FA exists, or verify before it does         |
+| `410 link_expired`        | Invite or reset link used or expired (`email` included)        |
+| `400 link_invalid`        | Unknown link                                                   |
+| `403 staff_only`          | A member's token on a staff or admin endpoint                  |
+
+### Admin app: team, roles and members
+
+Every endpoint needs a staff access token and the permission shown. Missing permission →
+`403 forbidden`. Lists take `limit` (1–100, default 20) and `offset`, and answer with `total`.
+
+| Endpoint                                 | Permission       | Body / query                                            | Answer                                                  |
+| ---------------------------------------- | ---------------- | ------------------------------------------------------- | ------------------------------------------------------- |
+| `GET /v1/admin/staff`                    | `staff:read`     | `?q=&status=invited\|active\|deactivated&roleId=`       | `{ staff: [staff], total }`                             |
+| `GET /v1/admin/staff/:id`                | `staff:read`     |                                                         | `staff`                                                 |
+| `POST /v1/admin/staff/invites`           | `staff:manage`   | `{ email, fullName, roleIds: [uuid] }`                  | `201 staff` (invite emailed)                            |
+| `POST /v1/admin/staff/:id/invite/resend` | `staff:manage`   |                                                         | `staff`                                                 |
+| `DELETE /v1/admin/staff/:id/invite`      | `staff:manage`   | Cancels an invite not yet accepted                      | `204`                                                   |
+| `PATCH /v1/admin/staff/:id`              | `staff:manage`   | `{ fullName?, roleIds? }`                               | `staff`                                                 |
+| `POST /v1/admin/staff/:id/deactivate`    | `staff:manage`   | Signs them out everywhere                               | `staff`                                                 |
+| `POST /v1/admin/staff/:id/reactivate`    | `staff:manage`   |                                                         | `staff`                                                 |
+| `POST /v1/admin/staff/:id/mfa/reset`     | `staff:manage`   | Lost phone: they set up 2FA again at next log-in        | `staff`                                                 |
+| `GET /v1/admin/permissions`              | `staff:read`     | For the role editor's checkboxes                        | `{ permissions: [{ key, area, label }] }`               |
+| `GET /v1/admin/roles`                    | `staff:read`     |                                                         | `{ roles: [role] }`                                     |
+| `POST /v1/admin/roles`                   | `roles:manage`   | `{ name, description?, permissions: [key] }`            | `201 role`                                              |
+| `PATCH /v1/admin/roles/:id`              | `roles:manage`   | `{ name?, description?, permissions? }`                 | `role`                                                  |
+| `DELETE /v1/admin/roles/:id`             | `roles:manage`   |                                                         | `204`                                                   |
+| `GET /v1/admin/members`                  | `members:read`   | `?q=` (name, email or phone) `&status=active\|disabled` | `{ members: [member], total }`                          |
+| `GET /v1/admin/members/:id`              | `members:read`   |                                                         | member + `address`, `emergencyContact`, `signInMethods` |
+| `POST /v1/admin/members/:id/disable`     | `members:manage` | `{ reason? }`. Signs them out everywhere                | member                                                  |
+| `POST /v1/admin/members/:id/enable`      | `members:manage` |                                                         | member                                                  |
+
+A `role`: `{ id, key, name, description, permissions, allPermissions, isSystem, staffCount }`.
+The **Super admin** role (`key: "super_admin"`, `isSystem: true`) has every permission and can't
+be edited or deleted. A `member` is the member's profile (as in `GET /v1/account/me`) plus
+`status`.
+
+Rules the API enforces (show these errors as messages):
+
+| Error                         | When                                                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `403 permission_escalation`   | Giving, removing or editing permissions you don't have yourself (`missingPermissions`), or managing someone more powerful than you |
+| `409 last_super_admin`        | It would leave no active super admin                                                                                               |
+| `400 cannot_change_self`      | Deactivating yourself or resetting your own 2FA                                                                                    |
+| `409 staff_exists`            | The email already belongs to a staff member                                                                                        |
+| `409 staff_already_invited`   | They already have an invite: resend it instead                                                                                     |
+| `409 invite_already_accepted` | Resend or cancel on someone who has accepted                                                                                       |
+| `409 role_in_use`             | Deleting a role someone still has (`staffCount`)                                                                                   |
+| `403 role_locked`             | Editing or deleting the super admin role                                                                                           |
+
+Role changes apply at once on these endpoints; other services see them on the next token
+refresh (at most 15 minutes).
 
 ---
 

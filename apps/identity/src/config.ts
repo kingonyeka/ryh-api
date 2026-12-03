@@ -65,7 +65,9 @@ export const identityEnvSchema = baseEnvSchema
 
     /** The client web app, used to build links in emails (sign-in, reset password). */
     APP_URL: z.url(),
-    /** Browser origins allowed to call this API, comma-separated. */
+    /** The admin web app, used to build staff invite and reset-password links. */
+    ADMIN_APP_URL: z.url(),
+    /** Browser origins allowed to call this API, comma-separated (client and admin apps). */
     CORS_ORIGINS: originList,
 
     /**
@@ -104,6 +106,13 @@ export const identityEnvSchema = baseEnvSchema
      * Render's free plan, which has no pre-deploy step. Otherwise run migrate.js before deploys.
      */
     MIGRATE_ON_START: flag(false),
+
+    /**
+     * First super admin, created at start-up only if there are no staff at all (an invite email
+     * is sent). For hosts without a shell; elsewhere use `pnpm staff:create`. Set both or neither.
+     */
+    BOOTSTRAP_ADMIN_EMAIL: optionalText().pipe(z.email().optional()),
+    BOOTSTRAP_ADMIN_NAME: optionalText(),
 
     /** Local development only: print sign-up codes and links in the logs. */
     DEV_LOG_AUTH_SECRETS: flag(false),
@@ -165,6 +174,14 @@ export const identityEnvSchema = baseEnvSchema
         code: 'custom',
         path: ['DEV_LOG_AUTH_SECRETS'],
         message: 'must never be true in production',
+      });
+    }
+
+    if (!env.BOOTSTRAP_ADMIN_EMAIL !== !env.BOOTSTRAP_ADMIN_NAME) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BOOTSTRAP_ADMIN_NAME'],
+        message: 'set both BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_NAME, or neither',
       });
     }
 

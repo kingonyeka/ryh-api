@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
+import { staffNotifications } from './catalog/staff';
 import { renderEmail } from './catalog/templates/layout';
 import { createTestContext, migrate } from './test/helpers';
 
@@ -31,6 +32,32 @@ describe('catalog', () => {
     expect(() => buildCatalog([identityNotifications[0]!, identityNotifications[0]!])).toThrow(
       'Two notifications for identity.registration_code.requested.v1',
     );
+  });
+
+  it('emails staff by address only (never into a member inbox)', () => {
+    const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
+    const payload = {
+      staffId: 's1',
+      fullName: 'Chidi Okafor',
+      email: 'chidi@ryh.test',
+      invitedByName: 'Lee Owonikoko',
+      roles: ['Support'],
+      link: 'https://admin.test/auth/accept-invite?token=t',
+      expiresAt,
+      byName: 'Lee Owonikoko',
+    };
+    expect(buildCatalog().get('identity.staff.invited.v1')).toBe(staffNotifications[0]);
+    for (const definition of staffNotifications) {
+      const recipient = definition.recipient(payload, undefined)!;
+      expect(recipient).toEqual({ fullName: 'Chidi Okafor', email: 'chidi@ryh.test' });
+      const rendered = definition.render(payload, recipient, { appUrl: 'https://app.test' });
+      expect(rendered.email?.text).toContain('Hi Chidi');
+      expect(rendered.inApp).toBeUndefined();
+      expect(rendered.sms).toBeUndefined();
+    }
+    const invite = staffNotifications[0]!.render(payload, payload, { appUrl: '' });
+    expect(invite.email?.text).toContain('as Support');
+    expect(invite.email?.text).toContain('expires in 72 hours');
   });
 
   it('renders plain-text versions of every email', () => {

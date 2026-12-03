@@ -4,7 +4,18 @@ import { createDatabase, runMigrations } from '@ryh/db';
 import { createTestAuth, silentLogger } from '@ryh/testing';
 import { createApp, type AppSettings } from '../app';
 import type { Logger } from '@ryh/logger';
-import { outboxMessages, passwordCredentials, schema, users } from '../db/schema';
+import request from 'supertest';
+import {
+  outboxMessages,
+  passwordCredentials,
+  roles,
+  schema,
+  staffCredentials,
+  staffMembers,
+  staffRoles,
+  users,
+} from '../db/schema';
+import { currentStep, newTotpSecret, SecretBox, totpCode } from '../modules/staff/totp';
 import { hashPassword } from '../shared/password';
 import { MemoryStorage } from '../storage/memory.storage';
 
@@ -16,6 +27,7 @@ export const TRUSTED_ORIGIN = 'http://localhost:3000';
 export const testSettings: AppSettings = {
   tokenHashSecret: 'test-token-hash-secret-at-least-32-characters',
   appUrl: 'http://localhost:3000',
+  adminAppUrl: 'http://localhost:3100',
   corsOrigins: [TRUSTED_ORIGIN],
   cookies: { secure: false, sameSite: 'lax' },
   exposeSecretsInLogs: false,
@@ -65,7 +77,7 @@ export function uniqueContact() {
 export async function latestEvent(
   db: ReturnType<typeof createTestContext>['db'],
   type: string,
-  key: { registrationId?: string; userId?: string; email?: string },
+  key: { registrationId?: string; userId?: string; email?: string; staffId?: string },
 ) {
   const [field, value] = Object.entries(key)[0]!;
   const [row] = await db
@@ -112,4 +124,80 @@ export async function createMember(
       .values({ userId: user!.id, passwordHash: await hashPassword(password) });
   }
   return { user: user!, password };
+}
+
+// ── Staff ─────────────────────────────────────────────────────────────────────────────────────
+
+/** Inserts a ready-made staff member: active, with a password and (by default) 2FA set up. */
+export async function createStaffMember(
+  db: ReturnType<typeof createTestContext>['db'],
+  options: {
+    /** Role keys (default: a fresh role with exactly `permissions`). */
+    roleKeys?: string[];
+    permissions?: string[];
+    status?: 'invited' | 'active' | 'deactivated';
+    mfa?: boolean;
+  } = {},
+) {
+  const { status = 'active', mfa = true } = options;
+  const contact = uniqueContact();
+  const email = contact.email.replace('tolu.', 'staff.');
+  const [staff] = await db
+    .insert(staffMembers)
+    .values({ email, fullName: 'Ada Obi', status })
+    .returning();
+  const roleIds: string[] = [];
+  if (options.roleKeys) {
+    for (const key of options.roleKeys) {
+      const role = await db.query.roles.findFirst({ where: eq(roles.key, key) });
+      roleIds.push(role!.id);
+    }
+  } else {
+    const [role] = await db
+      .insert(roles)
+      .values({
+        key: `test_${staff!.id.slice(0, 8)}`,
+        name: `Test role ${staff!.id.slice(0, 8)}`,
+        permissions: options.permissions ?? [],
+      })
+      .returning();
+    roleIds.push(role!.id);
+  }
+  await db.insert(staffRoles).values(roleIds.map((roleId) => ({ staffId: staff!.id, roleId })));
+
+  const password = 'Admin2026Pass';
+  const secret = newTotpSecret();
+  const box = new SecretBox(testSettings.tokenHashSecret);
+  await db.insert(staffCredentials).values({
+    staffId: staff!.id,
+    passwordHash: await hashPassword(password),
+    ...(mfa ? { totpSecret: box.seal(secret), totpEnabledAt: new Date() } : {}),
+  });
+  return { staff: staff!, password, secret, roleIds };
+}
+
+/** Logs a staff member in through the API (password + current authenticator code). */
+export async function staffSignIn(
+  app: ReturnType<typeof createTestContext>['app'],
+  who: { staff: { email: string }; password: string; secret: string },
+  stepOffset = 0,
+) {
+  const login = await request(app)
+    .post('/v1/staff/auth/login')
+    .send({ email: who.staff.email, password: who.password });
+  if (login.status !== 200) throw new Error(`login ${login.status} ${JSON.stringify(login.body)}`);
+  const verified = await request(app)
+    .post('/v1/staff/auth/mfa/verify')
+    .send({
+      mfaToken: login.body.mfaToken,
+      code: totpCode(who.secret, currentStep() + stepOffset),
+    });
+  if (verified.status !== 200) {
+    throw new Error(`verify ${verified.status} ${JSON.stringify(verified.body)}`);
+  }
+  return {
+    accessToken: verified.body.accessToken as string,
+    cookie: parseSetCookie(verified.headers['set-cookie'])!.cookie,
+    body: verified.body,
+  };
 }

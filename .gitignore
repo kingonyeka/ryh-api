@@ -24,3 +24,7 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# curl cookie jars from docs/testing-with-curl.md (they hold refresh tokens)
+cookies.txt
+staff-cookies.txt

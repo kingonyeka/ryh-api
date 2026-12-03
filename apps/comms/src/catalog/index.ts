@@ -1,4 +1,5 @@
 import { identityNotifications } from './identity';
+import { staffNotifications } from './staff';
 import type { NotificationDefinition } from './types';
 
 /**
@@ -6,7 +7,7 @@ import type { NotificationDefinition } from './types';
  * ...careNotifications, ...commerceNotifications, ...videoNotifications.
  */
 export function buildCatalog(
-  definitions: NotificationDefinition[] = [...identityNotifications],
+  definitions: NotificationDefinition[] = [...identityNotifications, ...staffNotifications],
 ): Map<string, NotificationDefinition> {
   const catalog = new Map<string, NotificationDefinition>();
   for (const definition of definitions) {
