@@ -23,12 +23,12 @@ export interface RenderContext {
 
 /**
  * One kind of notification. To add one when a new service is built:
- *   1. the service publishes an event (outbox), e.g. care.consultation.confirmed.v1;
+ *   1. the service publishes an event (outbox), e.g. consultation.booking.confirmed.v1;
  *   2. add a definition here: which event, which category, who gets it, and what it says;
  *   3. register it in catalog/index.ts.
  */
 export interface NotificationDefinition<TPayload = Record<string, unknown>> {
-  /** Stable name, used in logs and the deliveries table, e.g. "care.consultation_confirmed". */
+  /** Stable name, used in logs and the deliveries table, e.g. "consultation.booking_confirmed". */
   key: string;
   eventType: string;
   /**

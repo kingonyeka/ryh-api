@@ -16,7 +16,7 @@ export const PERMISSIONS = {
   'members:read': { area: 'Members', label: 'View members and their profiles' },
   'members:manage': { area: 'Members', label: 'Disable and re-enable member accounts' },
 
-  // care
+  // consultation
   'consultations:read': { area: 'Consultations', label: 'View consultations and intake forms' },
   'consultations:manage': { area: 'Consultations', label: 'Book, reschedule and cancel' },
   'clinicians:manage': { area: 'Consultations', label: 'Manage clinicians and their schedules' },
