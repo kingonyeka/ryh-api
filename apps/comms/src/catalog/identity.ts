@@ -143,7 +143,7 @@ export const passwordChanged = defineNotification<PasswordChangedPayload>({
         heading: 'Your password was changed',
         paragraphs: [
           `Hi ${firstName(r.fullName)}, the password for your Reclaim Your Health account was just changed, and your other devices were signed out.`,
-          "If this wasn't you, reset your password now and message your care team.",
+          "If this wasn't you, reset your password now and message your consultation team.",
         ],
         button: { label: 'Reset password', url: `${appUrl}/auth/forgot-password` },
       }),
@@ -224,7 +224,7 @@ export const contactChanged = defineNotification<ContactChangedPayload>({
           heading: `Your ${what} was changed`,
           paragraphs: [
             `Hi ${firstName(r.fullName)}, the ${what} on your Reclaim Your Health account was just changed.`,
-            "If this wasn't you, reset your password now and message your care team.",
+            "If this wasn't you, reset your password now and message your consultation team.",
           ],
           button: { label: 'Review your account', url: `${appUrl}/settings` },
         }),

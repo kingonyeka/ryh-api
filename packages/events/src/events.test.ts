@@ -109,7 +109,7 @@ describe('event bus', () => {
     const handled: string[] = [];
     await bus.subscribe({
       queue: 'comms.events',
-      eventTypes: ['identity.#', 'care.#'],
+      eventTypes: ['identity.#', 'consultation.#'],
       handler: (value) => {
         if (value.payload.fail) return Promise.reject(new Error('handler failed'));
         handled.push(value.id);
@@ -122,7 +122,7 @@ describe('event bus', () => {
         'queue comms.events.retry',
         'queue comms.events.dead',
         'bind comms.events identity.#',
-        'bind comms.events care.#',
+        'bind comms.events consultation.#',
       ]),
     );
 

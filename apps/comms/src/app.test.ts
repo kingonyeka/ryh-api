@@ -70,7 +70,7 @@ describe('catalog', () => {
       footnote: 'Small print',
     });
     expect(text).toBe(
-      "Heading\n\nOne\n\nIt's <safe>\n\n123456\n\nGo: https://x.test/?a=1&b=2\n\nSmall print\n\nReclaim Your Health · Questions? Message your care team.",
+      "Heading\n\nOne\n\nIt's <safe>\n\n123456\n\nGo: https://x.test/?a=1&b=2\n\nSmall print\n\nReclaim Your Health · Questions? Message your consultation team.",
     );
     expect(html).toContain('It&#39;s &lt;safe&gt;');
     expect(html).toContain('href="https://x.test/?a=1&amp;b=2"');

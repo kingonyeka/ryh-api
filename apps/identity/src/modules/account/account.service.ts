@@ -98,7 +98,7 @@ export class AccountService {
     return this.me(userId);
   }
 
-  /** Tells other services (care, comms) that the member's details changed. */
+  /** Tells other services (consultation, comms) that the member's details changed. */
   async announce(db: Db, userId: string, changed: string[]) {
     const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
     if (!user) return;

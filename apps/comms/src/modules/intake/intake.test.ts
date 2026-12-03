@@ -9,7 +9,7 @@ import { createTestContext, eventOf, inMinutes, migrate } from '../../test/helpe
 /** Made-up notifications with categories, to test settings and quiet hours. */
 const reportReady = defineNotification<{ userId: string }>({
   key: 'test.report_ready',
-  eventType: 'care.report.ready.v1',
+  eventType: 'consultation.report.ready.v1',
   category: 'reportsAndResults',
   recipient: (p, contact) =>
     contact && {
@@ -27,7 +27,7 @@ const reportReady = defineNotification<{ userId: string }>({
 const visitReminder = defineNotification<{ userId: string }>({
   ...reportReady,
   key: 'test.visit_reminder',
-  eventType: 'care.visit.reminder.v1',
+  eventType: 'consultation.visit.reminder.v1',
   category: 'visitReminders',
 } as never);
 
@@ -246,7 +246,7 @@ describe('notification settings and quiet hours', () => {
 
   it('uses the defaults for members without saved settings', async () => {
     const userId = await member();
-    const event = eventOf('care.report.ready.v1', { userId });
+    const event = eventOf('consultation.report.ready.v1', { userId });
     await intake.handle(event);
     const byChannel = Object.fromEntries(
       (await deliveriesFor(event.id)).map((d) => [d.channel, d.status]),
@@ -270,7 +270,7 @@ describe('notification settings and quiet hours', () => {
       quietHours: quietAllDay,
     });
 
-    const report = eventOf('care.report.ready.v1', { userId });
+    const report = eventOf('consultation.report.ready.v1', { userId });
     await intake.handle(report);
     const rows = await deliveriesFor(report.id);
     expect(rows.find((d) => d.channel === 'email')!.status).toBe('skipped');
@@ -281,7 +281,7 @@ describe('notification settings and quiet hours', () => {
       await db.query.notifications.findFirst({ where: eq(notifications.eventId, report.id) }),
     ).toBeUndefined();
 
-    const reminder = eventOf('care.visit.reminder.v1', { userId });
+    const reminder = eventOf('consultation.visit.reminder.v1', { userId });
     await intake.handle(reminder);
     const reminderRows = await deliveriesFor(reminder.id);
     expect(reminderRows.find((d) => d.channel === 'email')!.status).toBe('pending'); // required
@@ -291,15 +291,15 @@ describe('notification settings and quiet hours', () => {
   });
 
   it('skips notifications with nobody to send to', async () => {
-    expect(await intake.handle(eventOf('care.report.ready.v1', { userId: randomUUID() }))).toBe(
-      'no_recipient',
-    );
+    expect(
+      await intake.handle(eventOf('consultation.report.ready.v1', { userId: randomUUID() })),
+    ).toBe('no_recipient');
   });
 
   it('ignores the email channel when the member has no email', async () => {
     const userId = await member();
     await db.update(contacts).set({ email: null }).where(eq(contacts.userId, userId));
-    const event = eventOf('care.report.ready.v1', { userId });
+    const event = eventOf('consultation.report.ready.v1', { userId });
     await intake.handle(event);
     expect(
       await db.query.deliveries.findFirst({

@@ -290,10 +290,13 @@ describe('roles', () => {
     const created = await request(app)
       .post('/v1/admin/roles')
       .set(boss.headers)
-      .send({ name: 'Care coordinator', permissions: ['consultations:read', 'members:read'] });
+      .send({
+        name: 'Consultation coordinator',
+        permissions: ['consultations:read', 'members:read'],
+      });
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({
-      key: expect.stringMatching(/^care_coordinator/),
+      key: expect.stringMatching(/^consultation_coordinator/),
       permissions: ['consultations:read', 'members:read'],
       isSystem: false,
       staffCount: 0,
@@ -301,7 +304,7 @@ describe('roles', () => {
     const twin = await request(app)
       .post('/v1/admin/roles')
       .set(boss.headers)
-      .send({ name: 'Care coordinator', permissions: ['members:read'] });
+      .send({ name: 'Consultation coordinator', permissions: ['members:read'] });
     expect(twin.body.key).not.toBe(created.body.key);
 
     const unknown = await request(app)

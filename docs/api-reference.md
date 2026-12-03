@@ -750,7 +750,7 @@ All three return:
     "visitReminders": { "email": true, "sms": true, "inApp": true },
     "reportsAndResults": { "email": true, "sms": false, "inApp": true },
     "planReminders": { "email": false, "sms": false, "inApp": true },
-    "careTeamMessages": { "email": true, "sms": true, "inApp": true },
+    "consultationTeamMessages": { "email": true, "sms": true, "inApp": true },
     "courseUpdates": { "email": true, "sms": false, "inApp": true },
     "paymentsAndReceipts": { "email": true, "sms": false, "inApp": true },
     "newsAndOffers": { "email": false, "sms": false, "inApp": false }

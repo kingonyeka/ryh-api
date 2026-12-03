@@ -4,7 +4,7 @@ import type { NotificationDefinition } from './types';
 
 /**
  * Every notification comms knows, by event type. Add new services' lists here, e.g.
- * ...careNotifications, ...commerceNotifications, ...videoNotifications.
+ * ...consultationNotifications, ...commerceNotifications, ...videoNotifications.
  */
 export function buildCatalog(
   definitions: NotificationDefinition[] = [...identityNotifications, ...staffNotifications],
@@ -22,7 +22,7 @@ export function buildCatalog(
 /** The event types comms listens to: every service's events (one queue, comms.events). */
 export const SUBSCRIBED_EVENTS = [
   'identity.#',
-  'care.#',
+  'consultation.#',
   'commerce.#',
   'learning.#',
   'video.#',

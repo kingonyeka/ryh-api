@@ -7,7 +7,7 @@ export default {
       'always',
       [
         'identity',
-        'care',
+        'consultation',
         'commerce',
         'learning',
         'comms',

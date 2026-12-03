@@ -60,7 +60,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
 ${paragraphs}${code}${button}${footnote}
 </td></tr>
 </table>
-<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8a89a3">Reclaim Your Health · Questions? Message your care team.</p>
+<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8a89a3">Reclaim Your Health · Questions? Message your consultation team.</p>
 </td></tr></table>
 </body></html>`;
 
@@ -71,7 +71,7 @@ ${paragraphs}${code}${button}${footnote}
     ...(parts.code ? [parts.code, ''] : []),
     ...(parts.button ? [`${parts.button.label}: ${parts.button.url}`, ''] : []),
     ...(parts.footnote ? [parts.footnote, ''] : []),
-    'Reclaim Your Health · Questions? Message your care team.',
+    'Reclaim Your Health · Questions? Message your consultation team.',
   ].join('\n');
 
   return { html, text };

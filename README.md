@@ -29,20 +29,20 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                               | Status                                                               |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| Monorepo tooling                   | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
-| Local infrastructure               | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
-| Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`     |
-| **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
-| identity — account                 | ✅ Profile, photo, email/phone change, password, notifications       |
-| identity — staff & roles           | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin  |
-| Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
-| **comms**                          | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries       |
-| **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
-| care, commerce, learning, platform | ⏳ Planned                                                           |
-| Render staging                     | ✅ Live: identity, comms, Kong; real emails via Resend, SMS in logs  |
-| Photo storage                      | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
+| Part                                       | Status                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------- |
+| Monorepo tooling                           | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest    |
+| Local infrastructure                       | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)        |
+| Shared packages                            | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`     |
+| **identity** — auth                        | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
+| identity — account                         | ✅ Profile, photo, email/phone change, password, notifications       |
+| identity — staff & roles                   | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin  |
+| Kong API gateway                           | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
+| **comms**                                  | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries       |
+| **video**                                  | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
+| consultation, commerce, learning, platform | ⏳ Planned                                                           |
+| Render staging                             | ✅ Live: identity, comms, Kong; real emails via Resend, SMS in logs  |
+| Photo storage                              | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                    |
 
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
   KONG[Kong API gateway<br/>routing · CORS · rate limits · request IDs]
 
   KONG --> ID[identity :3001]
-  KONG --> CARE[care :3002]
+  KONG --> CONS[consultation :3002]
   KONG --> COM[commerce :3003]
   KONG --> LRN[learning :3004]
   KONG --> CMS[comms :3005]
@@ -69,7 +69,7 @@ flowchart LR
   KONG --> VID[video :3007]
 
   ID --- IDDB[(identity DB)]
-  CARE --- CAREDB[(care DB)]
+  CONS --- CONSDB[(consultation DB)]
   COM --- COMDB[(commerce DB)]
   LRN --- LRNDB[(learning DB)]
   CMS --- CMSDB[(comms DB)]
@@ -77,11 +77,11 @@ flowchart LR
   VID --- VIDDB[(video DB)]
 
   ID -. events .-> MQ{{RabbitMQ}}
-  CARE -. events .-> MQ
+  CONS -. events .-> MQ
   COM -. events .-> MQ
   LRN -. events .-> MQ
   MQ -. events .-> CMS
-  MQ -. events .-> CARE
+  MQ -. events .-> CONS
   MQ -. events .-> LRN
   MQ -. events .-> VID
   VID -. events .-> MQ
@@ -94,7 +94,7 @@ flowchart LR
 The main ideas:
 
 - **One way in.** Browsers only call Kong. Kong forwards `/v1/auth/*` and `/v1/account/*` to
-  identity, `/v1/consultations/*` to care, `/v1/videos/*` to video, and so on. Services are never exposed directly.
+  identity, `/v1/consultations/*` to consultation, `/v1/videos/*` to video, and so on. Services are never exposed directly.
 - **One database per service.** Each service has its own Postgres database and its own login.
   A service never reads another service's tables. If it needs another service's data, it asks
   that service over HTTP or keeps its own copy, updated from events.
@@ -103,7 +103,7 @@ The main ideas:
 - **Slow or optional work happens through events.** Sending an email, for example, never blocks
   the request that caused it.
 - **Admin isn't a separate service.** Admin endpoints live inside the service that owns the
-  data (for example `GET /v1/admin/consultations` in care). They are protected by staff
+  data (for example `GET /v1/admin/consultations` in consultation). They are protected by staff
   permissions, and the admin app is just another frontend. Every permission is listed once, in
   [`packages/auth/src/permissions.ts`](packages/auth/src/permissions.ts).
 
@@ -111,15 +111,15 @@ The main ideas:
 
 ## The seven services
 
-| Service      | Port | Owns                                                                                          |
-| ------------ | ---- | --------------------------------------------------------------------------------------------- |
-| **identity** | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
-| **care**     | 3002 | Consultations, medical intake, clinicians, schedules, care plans                              |
-| **commerce** | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
-| **learning** | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
-| **comms**    | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
-| **platform** | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
-| **video**    | 3007 | Standalone videos (3–6 free, premium to buy): catalog, access, playback, watch progress       |
+| Service          | Port | Owns                                                                                          |
+| ---------------- | ---- | --------------------------------------------------------------------------------------------- |
+| **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
+| **consultation** | 3002 | Consultations, medical intake, clinicians, schedules, consultation plans                      |
+| **commerce**     | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
+| **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
+| **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
+| **platform**     | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
+| **video**        | 3007 | Standalone videos (3–6 free, premium to buy): catalog, access, playback, watch progress       |
 
 **video vs learning vs commerce.** The 12-week program lives in learning. The standalone free
 and premium videos live in video. Prices and payments live in commerce: a premium video is sold
@@ -158,7 +158,7 @@ There are three ways, each used for a different job.
 sequenceDiagram
   participant B as Browser
   participant K as Kong
-  participant C as care
+  participant C as consultation
   B->>K: GET /v1/consultations<br/>Authorization: Bearer access-token
   K->>K: add X-Request-Id, apply rate limit
   K->>C: forward
@@ -255,16 +255,16 @@ flowchart LR
 
 ### Adding a notification (when building any service)
 
-1. Publish an event from the service, through its outbox, e.g. `care.consultation.confirmed.v1`
+1. Publish an event from the service, through its outbox, e.g. `consultation.booking.confirmed.v1`
    with a `userId` (comms already knows the member's email, phone and time zone).
 2. In `apps/comms/src/catalog/`, add a definition: the event type, its category, who receives
    it, and the email / SMS / in-app text (see `identity.ts`).
 3. Register the list in `apps/comms/src/catalog/index.ts`. comms already listens to
-   `identity.#`, `care.#`, `commerce.#`, `learning.#`, `video.#` and `platform.#`.
+   `identity.#`, `consultation.#`, `commerce.#`, `learning.#`, `video.#` and `platform.#`.
 
 ### 3. Service → service (HTTP, synchronous, rare)
 
-Used only when a service needs an answer right now (for example, commerce asking care whether a
+Used only when a service needs an answer right now (for example, commerce asking consultation whether a
 consultation slot is still free). The calling service sends a **service token**
 (`typ: "service"`) with only the permissions it needs. _Planned: service tokens arrive with
 the first service that needs one._
@@ -347,7 +347,7 @@ These endpoints stay switched off (`503 provider_not_configured`) until `GOOGLE_
 ```mermaid
 sequenceDiagram
   participant B as Browser
-  participant CA as care
+  participant CA as consultation
   participant CO as commerce
   participant MQ as RabbitMQ
   participant CM as comms
@@ -360,7 +360,7 @@ sequenceDiagram
   CO-->>MQ: commerce.order.paid.v1
   MQ->>CA: confirm the consultation
   MQ->>CM: send the receipt
-  CA-->>MQ: care.consultation.confirmed.v1
+  CA-->>MQ: consultation.booking.confirmed.v1
   MQ->>CM: send the confirmation email + SMS
 ```
 
@@ -434,7 +434,7 @@ ryh-api/
 │   ├── identity/            the identity service
 │   ├── comms/               the comms service (email, SMS, in-app notifications)
 │   ├── video/               the video service (free and premium videos)
-│   └── care/, commerce/, learning/, platform/   planned services (empty for now)
+│   └── consultation/, commerce/, learning/, platform/   planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
@@ -570,7 +570,7 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
 - **Branches:** `feat/<thing>`, `fix/<thing>`, `chore/<thing>`, `docs/<thing>`. Never commit
   straight to `main`; every change goes through a PR.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org), checked by
-  commitlint, e.g. `feat(identity): google and apple sign-in`. Scopes: `identity`, `care`,
+  commitlint, e.g. `feat(identity): google and apple sign-in`. Scopes: `identity`, `consultation`,
   `commerce`, `learning`, `comms`, `platform`, `video`, `shared`, `gateway`, `infra`, `ci`,
   `docs`, `deps`, `repo`. Use several `-m` parts, each line under 100 characters.
 - **Errors:** always RFC 9457 problem details with a stable `code`. The frontend branches on

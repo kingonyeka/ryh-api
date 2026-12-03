@@ -14,7 +14,7 @@ export type EventHandler = (event: EventEnvelope) => Promise<void>;
 export interface SubscribeOptions {
   /** The service's own queue, e.g. "comms.events". */
   queue: string;
-  /** Event types (or patterns like "care.#") to receive. */
+  /** Event types (or patterns like "consultation.#") to receive. */
   eventTypes: readonly string[];
   handler: EventHandler;
   /** Messages handled at the same time. */

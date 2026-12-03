@@ -47,7 +47,7 @@ src/
 ## Adding notifications for a new service
 
 1. The service publishes an event through its outbox, with a `userId`.
-2. Add a file in `src/catalog/` (e.g. `care.ts`) with one `defineNotification` per event:
+2. Add a file in `src/catalog/` (e.g. `consultation.ts`) with one `defineNotification` per event:
    category (a row of the Notifications tab, or `null` for account/security messages),
    recipient, and the email / SMS / in-app text.
 3. Add the list to `buildCatalog` in `src/catalog/index.ts`.
