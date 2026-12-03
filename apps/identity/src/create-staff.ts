@@ -31,8 +31,7 @@ const envSchema = z.object({
   ADMIN_APP_URL: z.url(),
 });
 
-const usage =
-  'Usage: pnpm staff:create --email <email> --name "<full name>" [--role <role key>]';
+const usage = 'Usage: pnpm staff:create --email <email> --name "<full name>" [--role <role key>]';
 
 export async function createStaffFromCli(argv: string[], env: NodeJS.ProcessEnv) {
   const { values } = parseArgs({

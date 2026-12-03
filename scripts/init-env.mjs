@@ -43,7 +43,12 @@ if (added.length > 0) {
 const filled = [];
 const valueOf = (key) => {
   const line = lines.find((l) => keyOf(l) === key);
-  return line?.slice(key.length + 1).trim().replace(/^"|"$/g, '') ?? '';
+  return (
+    line
+      ?.slice(key.length + 1)
+      .trim()
+      .replace(/^"|"$/g, '') ?? ''
+  );
 };
 const set = (key, value) => {
   const i = lines.findIndex((l) => keyOf(l) === key);
@@ -61,7 +66,10 @@ if (!valueOf('TOKEN_HASH_SECRET')) set('TOKEN_HASH_SECRET', randomBytes(32).toSt
 
 // 3. The admin app must be allowed to call the API.
 const admin = valueOf('ADMIN_APP_URL');
-const origins = valueOf('CORS_ORIGINS').split(',').map((o) => o.trim()).filter(Boolean);
+const origins = valueOf('CORS_ORIGINS')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
 if (admin && have.has('CORS_ORIGINS') && !origins.includes(new URL(admin).origin)) {
   set('CORS_ORIGINS', [...origins, new URL(admin).origin].join(','));
 }
@@ -74,4 +82,3 @@ say(created ? '✔ Created .env from .env.example' : '✔ .env checked');
 if (added.length) say(`✔ Added new settings: ${added.map(keyOf).filter(Boolean).join(', ')}`);
 if (filled.length) say(`✔ Filled in: ${filled.join(', ')}`);
 if (!added.length && !filled.length && !created) say('  Nothing to change.');
-
