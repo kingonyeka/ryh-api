@@ -114,7 +114,7 @@ The main ideas:
 | Service          | Port | Owns                                                                                          |
 | ---------------- | ---- | --------------------------------------------------------------------------------------------- |
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
-| **consultation** | 3002 | Consultations, medical intake, clinicians, schedules, care plans                              |
+| **consultation** | 3002 | Consultations, medical intake, clinicians, schedules, consultation plans                      |
 | **commerce**     | 3003 | Products, plans, cart, orders, payments, subscriptions, refunds                               |
 | **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
