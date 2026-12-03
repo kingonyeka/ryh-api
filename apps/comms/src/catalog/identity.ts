@@ -43,6 +43,8 @@ interface WelcomePayload {
   userId: string;
   fullName: string;
   email: string;
+  /** "guest_checkout": they just paid; the "You're booked, sign in" email welcomes them instead. */
+  source?: string;
 }
 
 export const welcome = defineNotification<WelcomePayload>({
@@ -54,18 +56,21 @@ export const welcome = defineNotification<WelcomePayload>({
     fullName: contact?.fullName ?? p.fullName,
     email: contact?.email ?? p.email,
   }),
-  render: (_p, r, { appUrl }) => ({
-    email: {
-      subject: 'Welcome to Reclaim Your Health',
-      ...renderEmail({
-        preheader: 'Your account is ready.',
-        heading: `Welcome, ${firstName(r.fullName)}`,
-        paragraphs: [
-          'Your account is ready. Book a consultation, start a program or watch our free videos whenever you like.',
-        ],
-        button: { label: 'Go to your dashboard', url: `${appUrl}/` },
-      }),
-    },
+  render: (p, r, { appUrl }) => ({
+    email:
+      p.source === 'guest_checkout'
+        ? undefined
+        : {
+            subject: 'Welcome to Reclaim Your Health',
+            ...renderEmail({
+              preheader: 'Your account is ready.',
+              heading: `Welcome, ${firstName(r.fullName)}`,
+              paragraphs: [
+                'Your account is ready. Book a consultation, start a program or watch our free videos whenever you like.',
+              ],
+              button: { label: 'Go to your dashboard', url: `${appUrl}/` },
+            }),
+          },
     inApp: {
       title: 'Welcome to Reclaim Your Health',
       body: 'Your account is ready. Start with a consultation or a free video.',

@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import { createLogger } from '@ryh/logger';
 import {
   createDatabase,
+  isExclusionViolation,
   isForeignKeyViolation,
   isUniqueViolation,
   runMigrations,
@@ -126,6 +127,10 @@ describe('constraint helpers', () => {
   it('returns false for anything that is not a Postgres error', () => {
     expect(isUniqueViolation(new Error('nope'))).toBe(false);
     expect(isUniqueViolation(null)).toBe(false);
+    expect(isExclusionViolation({ code: '23P01', constraint: 'no_overlap' }, 'no_overlap')).toBe(
+      true,
+    );
+    expect(isExclusionViolation({ cause: { code: '23505' } })).toBe(false);
     expect(isUniqueViolation({ code: 42 })).toBe(false);
   });
 });

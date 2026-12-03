@@ -20,6 +20,8 @@ export interface EmailParts {
   /** A big code, e.g. "048216". */
   code?: string;
   button?: { label: string; url: string };
+  /** A box of details under the button, e.g. "Booking summary": When, Where, Paid. */
+  summary?: { title: string; rows: [label: string, value: string][] };
   /** Small print under everything else. */
   footnote?: string;
 }
@@ -44,6 +46,14 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
   const button = parts.button
     ? `<p style="margin:8px 0 24px"><a href="${escapeHtml(parts.button.url)}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:8px">${escapeHtml(parts.button.label)}</a></p>`
     : '';
+  const summary = parts.summary
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;border:1px solid #e4e3ee;border-radius:8px"><tr><td colspan="2" style="padding:14px 16px 6px;font-size:14px;font-weight:700;color:${INK}">${escapeHtml(parts.summary.title)}</td></tr>${parts.summary.rows
+        .map(
+          ([label, value]) =>
+            `<tr><td style="padding:6px 16px;font-size:14px;color:#6b6a85">${escapeHtml(label)}</td><td align="right" style="padding:6px 16px;font-size:14px;font-weight:600;color:${INK}">${escapeHtml(value)}</td></tr>`,
+        )
+        .join('')}<tr><td colspan="2" style="padding:0 0 8px"></td></tr></table>`
+    : '';
   const footnote = parts.footnote
     ? `<p style="margin:16px 0 0;font-size:13px;line-height:19px;color:#6b6a85">${escapeHtml(parts.footnote)}</p>`
     : '';
@@ -57,7 +67,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
 <tr><td style="padding:24px 32px 0;font-size:18px;font-weight:700;color:${BRAND}">Reclaim Your Health</td></tr>
 <tr><td style="padding:16px 32px 32px">
 <h1 style="margin:0 0 16px;font-size:22px;line-height:28px;color:${INK}">${escapeHtml(parts.heading)}</h1>
-${paragraphs}${code}${button}${footnote}
+${paragraphs}${code}${button}${summary}${footnote}
 </td></tr>
 </table>
 <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#8a89a3">Reclaim Your Health · Questions? Message your consultation team.</p>
@@ -70,6 +80,13 @@ ${paragraphs}${code}${button}${footnote}
     ...parts.paragraphs.flatMap((p) => [p, '']),
     ...(parts.code ? [parts.code, ''] : []),
     ...(parts.button ? [`${parts.button.label}: ${parts.button.url}`, ''] : []),
+    ...(parts.summary
+      ? [
+          parts.summary.title,
+          ...parts.summary.rows.map(([label, value]) => `${label}: ${value}`),
+          '',
+        ]
+      : []),
     ...(parts.footnote ? [parts.footnote, ''] : []),
     'Reclaim Your Health · Questions? Message your consultation team.',
   ].join('\n');

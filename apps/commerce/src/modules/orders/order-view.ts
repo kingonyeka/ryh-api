@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { notFound } from '@ryh/http';
 import {
@@ -44,10 +45,26 @@ export async function loadOrderDetail(db: Db, orderId: string): Promise<OrderDet
   return { order, lines, installments: parts, payments: attempts, refunds: refundRows };
 }
 
-/** A member's order, checking it is theirs (someone else's looks like it doesn't exist). */
-export async function loadOwnOrder(db: Db, orderId: string, userId: string) {
+/** Who is asking: a signed-in member, or a guest with the token from checkout (or both). */
+export interface OrderAccess {
+  userId?: string | undefined;
+  guestToken?: string | undefined;
+}
+
+export const hashGuestToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** The caller's order (someone else's looks like it doesn't exist). */
+export async function loadOwnOrder(db: Db, orderId: string, access: string | OrderAccess) {
+  const { userId, guestToken } =
+    typeof access === 'string' ? { userId: access, guestToken: undefined } : access;
   const detail = await loadOrderDetail(db, orderId);
-  if (detail.order.userId !== userId) throw orderNotFound();
+  const { order } = detail;
+  const asMember = userId !== undefined && order.userId === userId;
+  const asGuest =
+    guestToken !== undefined &&
+    order.guestTokenHash !== null &&
+    order.guestTokenHash === hashGuestToken(guestToken);
+  if (!asMember && !asGuest) throw orderNotFound();
   return detail;
 }
 
@@ -174,6 +191,8 @@ export function orderEventPayload(order: Order, lines: OrderLine[]) {
     userId: order.userId,
     /** For comms, in case it has no copy of this member's contact details yet. */
     email: order.email,
+    /** Guest checkout (userId null): identity creates the account from these. */
+    guest: order.userId ? null : { fullName: order.buyerName, phone: order.buyerPhone },
     status: order.status,
     currency: order.currency,
     total: order.total,

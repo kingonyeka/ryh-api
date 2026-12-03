@@ -256,14 +256,13 @@ expect_mail() {
   fi
 }
 
-# expect_mail_matching "what" TO PREVIOUS_MAIL_ID SUBJECT_REGEX [BODY_REGEX] [ATTACHMENT_REGEX]:
-# an email comms sent to TO since PREVIOUS_MAIL_ID with that subject (Mailpit only; skipped on
-# staging). Looks at every new email, so other emails arriving at the same time don't matter.
-expect_mail_matching() {
-  if [ -z "$MAILPIT" ]; then skip "$1 (needs Mailpit)"; return; fi
+# find_mail TO PREVIOUS_MAIL_ID SUBJECT_REGEX → the ID of the newest new email to TO with that
+# subject (waits up to 20 s; empty if none). Every new email is checked, not just the newest.
+find_mail() {
+  [ -n "$MAILPIT" ] || return 0
   local found=""
   for _ in $(seq 1 40); do
-    found="$(curl -sS "$MAILPIT/api/v1/search?limit=20&query=$(node -p 'encodeURIComponent(`to:"${process.argv[1]}"`)' "$2")" 2>/dev/null |
+    found="$(curl -sS "$MAILPIT/api/v1/search?limit=20&query=$(node -p 'encodeURIComponent(`to:"${process.argv[1]}"`)' "$1")" 2>/dev/null |
       node -e '
         const [before, subjectRe] = process.argv.slice(1);
         let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
@@ -272,21 +271,37 @@ expect_mail_matching() {
             if (m.ID === before) break;
             if (new RegExp(subjectRe).test(m.Subject)) { process.stdout.write(m.ID); return; }
           }
-        });' "$3" "$4")"
+        });' "$2" "$3")"
     [ -n "$found" ] && break
     sleep 0.5
   done
+  printf '%s' "$found"
+}
+
+# mail_parts ID → "subject<TAB>attachments<TAB>text"
+mail_parts() {
+  curl -sS "$MAILPIT/api/v1/message/$1" |
+    node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const m=JSON.parse(s);process.stdout.write([m.Subject,(m.Attachments??[]).map(a=>`${a.FileName} (${a.ContentType}, ${a.Size} bytes)`).join(", "),m.Text].join("\t"))})'
+}
+
+# expect_mail_matching "what" TO PREVIOUS_MAIL_ID SUBJECT_REGEX [BODY_REGEX] [ATTACHMENT_REGEX]:
+# checks comms sent that email (Mailpit only; skipped on staging). Sets MAIL_TEXT to its text.
+expect_mail_matching() {
+  MAIL_TEXT=""
+  if [ -z "$MAILPIT" ]; then skip "$1 (needs Mailpit)"; return; fi
+  local found
+  found="$(find_mail "$2" "$3" "$4")"
   if [ -z "$found" ]; then
     BODY=""
     _record 0 "$1" "no new email to $2 with a subject matching /$4/ within 20 s"
     return
   fi
   local mail subject text files
-  mail="$(curl -sS "$MAILPIT/api/v1/message/$found" |
-    node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const m=JSON.parse(s);process.stdout.write([m.Subject,(m.Attachments??[]).map(a=>`${a.FileName} (${a.ContentType}, ${a.Size} bytes)`).join(", "),m.Text].join("\t"))})')"
+  mail="$(mail_parts "$found")"
   subject="$(printf '%s' "$mail" | cut -f1)"
   files="$(printf '%s' "$mail" | cut -f2)"
   text="$(printf '%s' "$mail" | cut -f3-)"
+  MAIL_TEXT="$text"
   if [ -n "${5:-}" ] && ! [[ "$text" =~ $5 ]]; then
     BODY=""; _record 0 "$1" "“$subject” doesn't say /$5/"; return
   fi

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { AppError, badRequest, conflict } from '@ryh/http';
@@ -19,7 +20,14 @@ import { randomCode } from '../../payments/crypto';
 import type { PaymentProviders } from '../../payments/providers';
 import { ProviderError } from '../../payments/types';
 import { splitAmount } from '../../shared/money';
-import { loadOrderDetail, loadOwnOrder, memberOrderView, type OrderDetail } from './order-view';
+import {
+  hashGuestToken,
+  loadOrderDetail,
+  loadOwnOrder,
+  memberOrderView,
+  type OrderAccess,
+  type OrderDetail,
+} from './order-view';
 import type { PaymentProcessor } from '../payments/payment-processor';
 
 export interface CheckoutInput {
@@ -28,9 +36,12 @@ export interface CheckoutInput {
   installments: number;
 }
 
+/** A signed-in member (id), or a guest (id null) who gave their name and mobile. */
 export interface Buyer {
-  id: string;
+  id: string | null;
   email: string;
+  fullName?: string | undefined;
+  phone?: string | undefined;
 }
 
 export interface OrderSettings {
@@ -109,6 +120,7 @@ export class OrderService {
     const parts = splitAmount(total, input.installments);
     const now = new Date();
 
+    const guestToken = buyer.id ? null : randomBytes(32).toString('base64url');
     const { order, payment } = await this.db.transaction(async (tx) => {
       const [order] = await tx
         .insert(orders)
@@ -116,6 +128,9 @@ export class OrderService {
           reference: `ORD-${randomCode()}`,
           userId: buyer.id,
           email: buyer.email,
+          buyerName: buyer.fullName ?? null,
+          buyerPhone: buyer.phone ?? null,
+          guestTokenHash: guestToken ? hashGuestToken(guestToken) : null,
           currency: input.currency,
           total,
           paymentPlan: input.installments > 1 ? 'installments' : 'full',
@@ -165,12 +180,14 @@ export class OrderService {
     return {
       order: memberOrderView(await loadOrderDetail(this.db, order.id)),
       payment: started,
+      /** Guests: send it as X-Order-Token to follow the order ("Processing your payment"). */
+      guestToken,
     };
   }
 
   /** "Pay now" for the next installment (or to retry the first one). */
-  async payInstallment(userId: string, orderId: string, number: number) {
-    const detail = await loadOwnOrder(this.db, orderId, userId);
+  async payInstallment(access: string | OrderAccess, orderId: string, number: number) {
+    const detail = await loadOwnOrder(this.db, orderId, access);
     const { order } = detail;
     const part = detail.installments.find((p) => p.number === number);
     if (!part) throw new AppError(404, 'installment_not_found', 'Installment not found');
@@ -212,8 +229,8 @@ export class OrderService {
   }
 
   /** "Cancel" on an order that was never paid (e.g. the member changed their mind). */
-  async cancelUnpaid(userId: string, orderId: string) {
-    const { order } = await loadOwnOrder(this.db, orderId, userId);
+  async cancelUnpaid(access: string | OrderAccess, orderId: string) {
+    const { order } = await loadOwnOrder(this.db, orderId, access);
     if (order.status !== 'pending_payment') {
       throw conflict('Only unpaid orders can be cancelled here', 'order_not_cancellable');
     }
@@ -244,8 +261,8 @@ export class OrderService {
     return { orders: details.map(memberOrderView), total: total?.value ?? 0 };
   }
 
-  async get(userId: string, orderId: string) {
-    return memberOrderView(await loadOwnOrder(this.db, orderId, userId));
+  async get(access: string | OrderAccess, orderId: string) {
+    return memberOrderView(await loadOwnOrder(this.db, orderId, access));
   }
 
   private async newPayment(

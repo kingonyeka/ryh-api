@@ -14,6 +14,7 @@ import type { CommerceSchema } from './db/schema';
 import { adminRouter } from './modules/admin/admin.routes';
 import { AdminOrdersService } from './modules/admin/admin-orders.service';
 import { fakeCheckoutRouter } from './modules/dev/fake-checkout.routes';
+import { CommerceEventHandler } from './modules/events/event-handler';
 import { CommerceJobs } from './modules/jobs/jobs';
 import { memberRouter } from './modules/orders/order.routes';
 import { OrderService } from './modules/orders/order.service';
@@ -66,7 +67,8 @@ export function createServices({
     reminderDays: settings.installmentReminderDays,
     graceDays: settings.installmentGraceDays,
   });
-  return { processor, sync, orders, products, adminOrders, jobs };
+  const events = new CommerceEventHandler(db, logger);
+  return { processor, sync, orders, products, adminOrders, jobs, events };
 }
 
 /** Builds the commerce HTTP app. Kept apart from main.ts so tests can create it directly. */

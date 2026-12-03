@@ -41,6 +41,10 @@ export function createContainer(config: ConsultationConfig): Container {
     profileEmailsPerHour: config.PROFILE_EMAILS_PER_HOUR,
     guestAssessmentDays: config.GUEST_ASSESSMENT_DAYS,
     jobsIntervalMs: config.JOBS_INTERVAL_MS,
+    holdMinutes: config.BOOKING_HOLD_MINUTES,
+    slotStepMinutes: config.BOOKING_SLOT_STEP_MINUTES,
+    minNoticeMinutes: config.BOOKING_MIN_NOTICE_MINUTES,
+    maxDaysAhead: config.BOOKING_MAX_DAYS_AHEAD,
   };
   return { config, logger, database, verifier, settings };
 }

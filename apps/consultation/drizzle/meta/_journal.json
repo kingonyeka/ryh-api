@@ -8,6 +8,20 @@
       "when": 1796315954949,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796317798965,
+      "tag": "0001_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796317799741,
+      "tag": "0002_booking_overlap",
+      "breakpoints": true
     }
   ]
 }

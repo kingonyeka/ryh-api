@@ -65,8 +65,17 @@ export const consultationEnvSchema = baseEnvSchema.extend({
   GUEST_ASSESSMENT_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** "Email my profile": at most this many emails per assessment per hour. */
   PROFILE_EMAILS_PER_HOUR: z.coerce.number().int().min(1).max(20).default(3),
-  /** How often the clean-up job runs. */
-  JOBS_INTERVAL_MS: z.coerce.number().int().min(1000).default(3_600_000),
+  /** How often the housekeeping job runs (expire holds, clean up). */
+  JOBS_INTERVAL_MS: z.coerce.number().int().min(1000).default(60_000),
+
+  /** "We're holding this time for you for 10 minutes." */
+  BOOKING_HOLD_MINUTES: z.coerce.number().int().min(2).max(60).default(10),
+  /** Start times are on this grid inside working hours. */
+  BOOKING_SLOT_STEP_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
+  /** No bookings sooner than this from now. */
+  BOOKING_MIN_NOTICE_MINUTES: z.coerce.number().int().min(0).max(10_080).default(120),
+  /** How far ahead members can book. */
+  BOOKING_MAX_DAYS_AHEAD: z.coerce.number().int().min(1).max(365).default(60),
 });
 
 export type ConsultationConfig = z.infer<typeof consultationEnvSchema>;

@@ -29,6 +29,8 @@ import {
   type ProviderName,
   type ProviderTokenVerifier,
 } from './modules/oauth/provider-tokens';
+import { guestAccessRouter } from './modules/guest-access/guest-access.routes';
+import { SignInLinkService } from './modules/guest-access/sign-in-link.service';
 import { magicLinkRouter } from './modules/magic-link/magic-link.routes';
 import { MagicLinkService } from './modules/magic-link/magic-link.service';
 import { passwordResetRouter } from './modules/password-reset/password-reset.routes';
@@ -114,6 +116,14 @@ export function createApp({
   };
   const magicLinks = new MagicLinkService(linkDeps);
   const passwordResets = new PasswordResetService(linkDeps);
+  const bookingLinks = new SignInLinkService({
+    db,
+    tokens,
+    sessions,
+    hashToken,
+    logger,
+    exposeSecretsInLogs: settings.exposeSecretsInLogs,
+  });
 
   const verifiers: Partial<Record<ProviderName, ProviderTokenVerifier>> = {};
   for (const provider of ['google', 'apple'] as const) {
@@ -184,6 +194,7 @@ export function createApp({
   app.use(loginRouter(login, settings.cookies));
   app.use(magicLinkRouter(magicLinks, settings.cookies));
   app.use(passwordResetRouter(passwordResets));
+  app.use(guestAccessRouter(bookingLinks, settings.cookies));
   app.use(oauthRouter(oauth, settings.cookies));
   app.use(sessionRouter(sessions, settings.cookies, settings.corsOrigins));
   app.use(accountRouter({ account, photos, passwords, verifier }));

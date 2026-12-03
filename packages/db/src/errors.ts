@@ -1,6 +1,7 @@
 /** Postgres error codes we handle on purpose. Full list: postgresql.org/docs/current/errcodes-appendix.html */
 export const PG_UNIQUE_VIOLATION = '23505';
 export const PG_FOREIGN_KEY_VIOLATION = '23503';
+export const PG_EXCLUSION_VIOLATION = '23P01';
 
 interface PgError {
   code: string;
@@ -35,4 +36,9 @@ export function isUniqueViolation(err: unknown, constraint?: string): boolean {
 
 export function isForeignKeyViolation(err: unknown, constraint?: string): boolean {
   return matches(err, PG_FOREIGN_KEY_VIOLATION, constraint);
+}
+
+/** True when a row broke an exclusion constraint, e.g. two bookings for the same time. */
+export function isExclusionViolation(err: unknown, constraint?: string): boolean {
+  return matches(err, PG_EXCLUSION_VIOLATION, constraint);
 }

@@ -25,7 +25,14 @@ const updatedAt = () =>
 export const userStatus = pgEnum('user_status', ['active', 'disabled']);
 
 /** What an emailed link is for. Each purpose has its own lifetime and rules. */
-export const tokenPurpose = pgEnum('token_purpose', ['magic_link', 'password_reset']);
+export const tokenPurpose = pgEnum('token_purpose', [
+  'magic_link',
+  'password_reset',
+  'guest_sign_in',
+]);
+
+/** Where a sign-in code went. */
+export const codeChannel = pgEnum('code_channel', ['sms', 'email']);
 
 export const oauthProvider = pgEnum('oauth_provider', ['google', 'apple']);
 
@@ -135,6 +142,39 @@ export const oneTimeTokens = pgTable(
     uniqueIndex('one_time_tokens_hash_key').on(table.tokenHash),
   ],
 );
+
+/**
+ * "Confirm it's you": after a guest's "You're booked" link is opened, a 6-digit code goes to
+ * their phone (or email). The link only signs them in together with the right code.
+ */
+export const signInChallenges = pgTable(
+  'sign_in_challenges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** The link (one_time_tokens row) this challenge belongs to. */
+    tokenId: uuid('token_id')
+      .notNull()
+      .references(() => oneTimeTokens.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    channel: codeChannel('channel').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    codeExpiresAt: timestamptz('code_expires_at').notNull(),
+    lastSentAt: timestamptz('last_sent_at').notNull().defaultNow(),
+    consumedAt: timestamptz('consumed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('sign_in_challenges_token_idx').on(table.tokenId)],
+);
+
+/** Events from other services already handled (RabbitMQ can deliver one twice). */
+export const processedEvents = pgTable('processed_events', {
+  eventId: text('event_id').primaryKey(),
+  type: text('type').notNull(),
+  processedAt: createdAt(),
+});
 
 /** One row per signed-in device. The refresh token is rotated on every use. */
 export const sessions = pgTable(
@@ -439,6 +479,8 @@ export const schema = {
   registrations,
   passwordCredentials,
   oneTimeTokens,
+  signInChallenges,
+  processedEvents,
   sessions,
   oauthAccounts,
   userProfiles,

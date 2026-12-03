@@ -291,6 +291,18 @@ message under its input:
 | My orders / Billing history                                    | `GET /v1/orders`                                              |
 | Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`            |
 | "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`              |
+| Book · "Choose your consultation"                              | `GET /v1/consultations/types`                                 |
+| Book · calendar and times, "Next available"                    | `GET /v1/consultations/availability`                          |
+| Picking a time ("Held for 10:00")                              | `POST /v1/bookings` (guests keep `guestToken`)                |
+| "That time was just booked"                                    | `409 slot_taken` → `nextAvailable`                            |
+| "Change" (time)                                                | `PATCH /v1/bookings/:id`                                      |
+| Book · "Your details"                                          | `PUT /v1/bookings/:id/details`                                |
+| Book · Pay                                                     | `POST /v1/checkout` with the booking's `checkout` payload     |
+| "You're booked"                                                | `GET /v1/bookings/:id` until `status: confirmed`              |
+| Email link "Sign in securely" (`/auth/booking-link?token=…`)   | `POST /v1/auth/booking-link`                                  |
+| "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                           |
+| Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                          |
+| Dashboard "Your next consultation"                             | `GET /v1/bookings`                                            |
 
 ---
 
@@ -455,6 +467,45 @@ Call this from the `/auth/sign-in-link` page, using the `token` from the URL.
 | 400    | `link_invalid_or_expired` | Expired, already used, replaced, or made up. Offer a new link |
 
 ---
+
+### Booking sign-in link (after paying as a guest)
+
+A guest who books and pays gets an account automatically (from the name, email and mobile on
+the booking) and a "You're booked — sign in" email with a link to
+`/auth/booking-link?token=…` (valid 24 hours, works once). The page confirms it's them with a
+6-digit code, then lets them set a password (optional) and lands them on the dashboard. The
+booking, the order and the assessment are already on the account.
+
+#### `POST /v1/auth/booking-link` 🔓
+
+`{ "token": "…" }` → `200`, and a code is texted to the mobile (emailed if there's no mobile):
+
+```json
+{
+  "challengeId": "c1f0…",
+  "channel": "sms",
+  "destination": "•••• 4567",
+  "channels": { "sms": true, "email": true },
+  "codeExpiresAt": "2026-12-03T17:50:00.000Z",
+  "resendAvailableAt": "2026-12-03T17:40:30.000Z",
+  "firstName": "Tolu"
+}
+```
+
+`410 link_expired`: made up, used or over 24 hours old (show "Email me a sign-in link" instead).
+
+#### `POST /v1/auth/booking-link/resend` 🔓
+
+`{ "challengeId": "…", "channel": "email" }` ("Send to email instead"; `channel` optional =
+same as before). Same answer, new code. `429 resend_too_soon` (`retryAfterSeconds`, 30 s),
+`400 no_phone`, `404 challenge_not_found`.
+
+#### `POST /v1/auth/booking-link/confirm` 🔓
+
+`{ "challengeId": "…", "code": "123456", "password": "…", "rememberMe": true }` (`password`
+optional; same rules as sign-up) → `200`, same as log-in plus `"passwordSet": true|false`.
+`400 code_invalid` (`attemptsRemaining`, 5 tries, code valid 10 minutes),
+`429 too_many_attempts` (resend), `400 password_contains_email`.
 
 ### Forgot password
 
@@ -1158,6 +1209,146 @@ Call question values: `measurements` `{ "waistCm": 108, "goalWeightKg": 85, "blo
 `life_stage` `"none|perimenopause|menopause|low_testosterone|postpartum"`,
 `blood_sugar_history` `"normal|not_checked|borderline|diabetes"`, `readiness` `1`–`5`.
 
+### Booking a consultation (consultation)
+
+Dr. Dieter's hours are Mon, Tue, Wed, Fri and Sat, 9–12 and 1–5 **New York time**, with no
+breaks between calls. Every time is stored and sent in **UTC** (`startsAt`); send the viewer's
+time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and the API adds labels in that
+zone. Bookings open from 2 hours to 60 days ahead.
+
+**The flow:** pick a type → pick a time (`POST /v1/bookings` holds it for **10 minutes**) →
+"Your details" (`PUT …/details`) → pay (`POST /v1/checkout` with the booking's `checkout`
+payload) → the booking becomes `confirmed` when the payment goes through. Guests (no account)
+keep the `guestToken` from the hold and send it as **`X-Booking-Token`**; checkout gives them an
+`X-Order-Token` too (see Payments). If the hold runs out before paying and someone else takes
+the time, the booking ends as `conflict` and the payment is refunded by staff.
+
+#### `GET /v1/consultations/types` 🔓
+
+`{ "types": [{ "key": "fit", "name": "Metabolic Reset Fit Consultation", "shortName": "Fit Consultation", "minutes": 30, "productSlug": "fit-consultation", "description": "…" }, { "key": "strategy", …, "minutes": 75 }] }`.
+Price: `GET /v1/products/:productSlug`.
+
+#### `GET /v1/consultations/availability` 🔓
+
+`?visitType=fit&from=2026-12-07&days=7&timeZone=Africa/Lagos` (`from` default today, `days`
+1–14, default 7; `timeZone` default New York).
+
+```json
+{
+  "visitType": { "key": "fit", "name": "…", "minutes": 30 },
+  "clinician": { "id": "…", "name": "Dr. Dieter", "title": "Lead physician" },
+  "timeZone": "Africa/Lagos",
+  "zoneLabel": "GMT+1",
+  "from": "2026-12-03",
+  "to": "2026-12-09",
+  "nextAvailable": "2026-12-04T14:00:00.000Z",
+  "days": [
+    { "date": "2026-12-03", "weekday": "Thu", "open": 0, "closed": true, "slots": [] },
+    {
+      "date": "2026-12-04",
+      "weekday": "Fri",
+      "open": 11,
+      "closed": false,
+      "slots": [
+        {
+          "startsAt": "2026-12-04T14:00:00.000Z",
+          "endsAt": "…",
+          "label": "3:00 PM",
+          "period": "afternoon",
+          "available": true
+        }
+      ]
+    }
+  ]
+}
+```
+
+`days` are dates in the viewer's zone; `open` = free times that day (dots on the calendar).
+
+#### `POST /v1/bookings` 🔓 or 🔑
+
+`{ "visitType": "fit", "startsAt": "2026-12-05T20:00:00.000Z", "timeZone": "Africa/Lagos", "assessmentId": "…" }`
+(`assessmentId` optional: guests also send `X-Assessment-Token`). → `201`:
+
+```json
+{
+  "booking": {
+    "id": "1748…",
+    "reference": "BK-CXAL7X",
+    "status": "held",
+    "visitType": { "key": "fit", "name": "…", "shortName": "Fit Consultation", "minutes": 30 },
+    "clinician": { "name": "Dr. Dieter", "title": "Lead physician" },
+    "startsAt": "2026-12-05T20:00:00.000Z",
+    "endsAt": "2026-12-05T20:30:00.000Z",
+    "timeZone": "Africa/Lagos",
+    "local": { "date": "Sat, Dec 5", "time": "9:00 PM", "zone": "GMT+1" },
+    "hold": { "expiresAt": "…", "secondsLeft": 599 },
+    "details": { "fullName": null, "email": null, "phone": null },
+    "detailsComplete": false,
+    "checkout": null,
+    "orderId": null
+  },
+  "guestToken": "DA_Pkuj…"
+}
+```
+
+Members get their name and email filled in and no `guestToken`; a member's new hold replaces
+their previous one (`cancelReason: "replaced"`). `409 slot_taken` → `nextAvailable` (3 times);
+`400 slot_unavailable`, `slot_too_soon`, `slot_too_far`.
+
+#### `GET /v1/bookings/:id` 🔓 + booking token or 🔑
+
+The booking (as above). `hold` is `null` once it's not held. Poll it after paying until
+`status` is `confirmed`. Statuses: `held`, `confirmed`, `expired` (hold ran out), `cancelled`,
+`conflict` (paid after the hold ran out and the time was taken).
+
+#### `PATCH /v1/bookings/:id` 🔓 + booking token or 🔑
+
+"Change": `{ "startsAt": "…" }` → the booking, held again for 10 minutes.
+`409 booking_not_held` once paid or expired.
+
+#### `PUT /v1/bookings/:id/details` 🔓 + booking token or 🔑
+
+`{ "fullName": "Tolu Adebayo", "email": "tolu@example.com", "phone": "+2348031234567" }` → the
+booking with `detailsComplete: true` and `checkout`:
+
+```json
+{
+  "productSlug": "fit-consultation",
+  "metadata": {
+    "bookingId": "…",
+    "visitType": "fit",
+    "startsAt": "…",
+    "durationMinutes": "30",
+    "timeZone": "Africa/Lagos",
+    "clinician": "Dr. Dieter"
+  },
+  "guest": { "fullName": "Tolu Adebayo", "email": "tolu@example.com", "phone": "+2348031234567" }
+}
+```
+
+Send it to `POST /v1/checkout` as `items: [{ productId, metadata }]` (+ `guest` for guests;
+`guest` is `null` for members).
+
+#### `DELETE /v1/bookings/:id/hold` 🔓 + booking token or 🔑
+
+Let the time go (leaving the page) → `204`. `409 booking_not_held` once paid.
+
+#### `GET /v1/bookings` 🔑
+
+`{ "upcoming": [booking…], "past": [booking…] }`: confirmed bookings, soonest first.
+
+#### Admin app: bookings and Dr. Dieter's schedule 🔑 (staff)
+
+| Endpoint                                 | Permission             |                                                                                                                             |
+| ---------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/bookings`                 | `consultations:read`   | `status`, `from`, `to`, `userId`, `limit` (≤ 100), `offset`                                                                 |
+| `GET /v1/admin/bookings/:id`             | `consultations:read`   | One booking                                                                                                                 |
+| `GET /v1/admin/schedule`                 | `consultations:read`   | `{ clinician, weekly: [{ weekday, blocks: [{start,end}] }], timeOff }`                                                      |
+| `PUT /v1/admin/schedule`                 | `consultations:manage` | `{ "weekly": [{ "weekday": 1, "blocks": [{ "start": "09:00", "end": "12:00" }] }] }` (0 = Sunday, clinic time, no overlaps) |
+| `POST /v1/admin/schedule/time-off`       | `consultations:manage` | `{ "startsAt", "endsAt", "reason" }` → `201`                                                                                |
+| `DELETE /v1/admin/schedule/time-off/:id` | `consultations:manage` | `204`                                                                                                                       |
+
 ### Payments (commerce)
 
 Money is always an **integer in the smallest unit**: cents for USD, kobo for NGN
@@ -1215,7 +1406,7 @@ Query (all optional): `kind` (`consultation`, `video`, `program`, `other`), `ref
 
 One product, same shape. `404 product_not_found`.
 
-#### `POST /v1/checkout` 🔑 + `Idempotency-Key`
+#### `POST /v1/checkout` 🔑 or 🔓 guest + `Idempotency-Key`
 
 ```json
 {
@@ -1227,6 +1418,12 @@ One product, same shape. `404 product_not_found`.
 
 `installments`: 1 (default) = pay in full. `metadata` (optional, up to 10 string values) is
 passed on to the service that sold the item.
+
+**Guests** (not signed in) add `"guest": { "fullName", "email", "phone" }` (without it:
+`400 guest_details_required`). The answer has a `guestToken`: send it as **`X-Order-Token`** to
+`GET /v1/orders/:id`, `…/sync`, `…/installments/:n/pay`, `…/cancel` and the receipt. When the
+payment goes through, the account is created and everything moves onto it. Staff can't check
+out (`403`).
 
 → `201`
 
@@ -1376,7 +1573,7 @@ Refunds by Stripe usually finish at once; Paystack's finish a little later (the 
 
 ## Error codes
 
-All codes identity can return, in one list.
+All codes the API can return, in one list.
 
 | Code                             | Status | Meaning                                                  |
 | -------------------------------- | ------ | -------------------------------------------------------- |
@@ -1455,6 +1652,17 @@ All codes identity can return, in one list.
 | `refund_too_large`               | 400    | Admin refund: more than what's left on the payment       |
 | `refund_failed`                  | 502    | Admin refund: the provider refused; try again            |
 | `slug_taken`                     | 409    | Admin: another product uses this slug                    |
+| `guest_details_required`         | 400    | Checkout signed out without `guest`                      |
+| `slot_taken`                     | 409    | That time was just booked (`nextAvailable`)              |
+| `slot_unavailable`               | 400    | Dr. Dieter isn't working at that time                    |
+| `slot_too_soon`                  | 400    | Less than 2 hours away                                   |
+| `slot_too_far`                   | 400    | More than 60 days ahead                                  |
+| `booking_not_found`              | 404    | Booking doesn't exist or isn't yours (or wrong token)    |
+| `booking_not_held`               | 409    | Change/details/release after paying or expiry            |
+| `time_off_not_found`             | 404    | Admin: no such time off                                  |
+| `link_expired`                   | 410    | Booking sign-in link made up, used or over 24 hours old  |
+| `challenge_not_found`            | 404    | Booking link: start again from the link                  |
+| `no_phone`                       | 400    | Booking link: "send by text" but no mobile on file       |
 
 ---
 

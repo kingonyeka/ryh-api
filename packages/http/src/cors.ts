@@ -11,7 +11,7 @@ export interface CorsOptions {
 
 const ALLOWED_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS';
 const ALLOWED_HEADERS =
-  'Authorization,Content-Type,X-Request-Id,Idempotency-Key,X-Assessment-Token';
+  'Authorization,Content-Type,X-Request-Id,Idempotency-Key,X-Assessment-Token,X-Booking-Token,X-Order-Token';
 
 /**
  * Lets the listed browser origins call the API. Any other origin gets no CORS headers, so the

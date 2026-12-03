@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { installments, payments } from '../../db/schema';
@@ -224,10 +225,10 @@ describe('POST /v1/checkout (pay in full)', () => {
     expect(two.body.order).toMatchObject({ total: 20000 });
     expect(two.body.order.lines).toHaveLength(2);
 
-    // Only members check out; tokens from before the email claim must sign in again.
+    // Staff can't check out; tokens from before the email claim must sign in again.
     const staff = ctx.staff(['orders:read']);
     expect((await request(app).post('/v1/checkout').set(staff.headers)).status).toBe(403);
-    expect((await request(app).post('/v1/checkout')).status).toBe(401);
+    expect((await request(app).post('/v1/checkout')).status).toBe(400);
     const noEmail = ctx.auth.signer.sign({ id: member.id, type: 'client', permissions: [] }).token;
     const outdated = await request(app)
       .post('/v1/checkout')
@@ -339,5 +340,122 @@ describe('installments (pay in 3)', () => {
     expect(part).toBeDefined();
     const [attempt] = await db.select().from(payments).where(eq(payments.orderId, order.id));
     expect(attempt?.status).toBe('pending');
+  });
+});
+
+describe('guest checkout (no account yet)', () => {
+  const guest = { fullName: 'Tolu Adebayo', email: 'Tolu@Example.com', phone: '+1 (555) 014-2290' };
+
+  it('pays as a guest, follows the order with a token, then it moves to the new account', async () => {
+    const product = await createProduct(db, { kind: 'consultation' });
+    const body = {
+      currency: 'USD',
+      items: [{ productId: product.id, metadata: { bookingId: 'b-guest' } }],
+    };
+    const noDetails = await request(app)
+      .post('/v1/checkout')
+      .set('idempotency-key', newKey())
+      .send(body);
+    expect(noDetails.body.code).toBe('guest_details_required');
+    const badPhone = await request(app)
+      .post('/v1/checkout')
+      .set('idempotency-key', newKey())
+      .send({ ...body, guest: { ...guest, phone: '555' } });
+    expect(badPhone.status).toBe(400);
+
+    const key = newKey();
+    const res = await request(app)
+      .post('/v1/checkout')
+      .set('idempotency-key', key)
+      .send({ ...body, guest });
+    expect(res.status).toBe(201);
+    expect(res.body.guestToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const orderId = res.body.order.id as string;
+    const headers = { 'x-order-token': res.body.guestToken as string };
+    // The same click again: the same order (and token).
+    const again = await request(app)
+      .post('/v1/checkout')
+      .set('idempotency-key', key)
+      .send({ ...body, guest });
+    expect(again.body).toMatchObject({ order: { id: orderId }, guestToken: res.body.guestToken });
+
+    expect((await request(app).get(`/v1/orders/${orderId}`)).status).toBe(404);
+    expect(
+      (await request(app).get(`/v1/orders/${orderId}`).set({ 'x-order-token': 'nope' })).status,
+    ).toBe(404);
+    await payFake(app, res.body.payment.checkoutUrl, 'fail');
+    const retry = await request(app)
+      .post(`/v1/orders/${orderId}/installments/1/pay`)
+      .set(headers)
+      .set('idempotency-key', newKey());
+    expect(retry.status).toBe(200);
+    await payFake(app, retry.body.payment.checkoutUrl);
+    const synced = await request(app).post(`/v1/orders/${orderId}/sync`).set(headers);
+    expect(synced.body.status).toBe('paid');
+    const receipt = await request(app)
+      .get(`/v1/orders/${orderId}/payments/${synced.body.payments[0].id}/receipt`)
+      .set(headers);
+    expect(receipt.body.billedTo).toBe('tolu@example.com');
+
+    // The events say it's a guest, with their details for the new account.
+    const confirmed = await latestEvent(db, CommerceEvents.orderConfirmed, orderId);
+    expect(confirmed).toMatchObject({
+      userId: null,
+      email: 'tolu@example.com',
+      guest: { fullName: 'Tolu Adebayo', phone: '+15550142290' },
+      lines: [expect.objectContaining({ metadata: { bookingId: 'b-guest' } })],
+    });
+
+    // identity created the account: the order is theirs now.
+    const userId = randomUUID();
+    const event = {
+      id: randomUUID(),
+      type: 'identity.guest.provisioned.v1',
+      source: 'identity',
+      occurredAt: new Date().toISOString(),
+      payload: { userId, orderId },
+    };
+    expect(await ctx.services.events.handle(event)).toBe('handled');
+    expect(await ctx.services.events.handle(event)).toBe('duplicate');
+    expect(
+      await ctx.services.events.handle({
+        ...event,
+        id: randomUUID(),
+        type: 'identity.user.updated.v1',
+      }),
+    ).toBe('ignored');
+    expect(await ctx.services.events.handle({ ...event, id: randomUUID(), payload: {} })).toBe(
+      'ignored',
+    );
+    const member = ctx.auth.signer.sign({
+      id: userId,
+      type: 'client',
+      permissions: [],
+      email: 'tolu@example.com',
+    }).token;
+    const mine = await request(app).get('/v1/orders').set('authorization', `Bearer ${member}`);
+    expect(mine.body.orders.map((o: { id: string }) => o.id)).toEqual([orderId]);
+    // Members' events say so.
+    const memberOrder = await checkout(app, { authorization: `Bearer ${member}` }, body);
+    await payFake(app, memberOrder.payment.checkoutUrl);
+    expect(
+      await latestEvent(db, CommerceEvents.orderConfirmed, memberOrder.order.id),
+    ).toMatchObject({
+      userId,
+      guest: null,
+    });
+  });
+
+  it('staff tokens are refused', async () => {
+    const admin = ctx.staff(['orders:read']);
+    const res = await request(app)
+      .post('/v1/checkout')
+      .set(admin.headers)
+      .set('idempotency-key', newKey())
+      .send({});
+    expect(res.status).toBe(403);
+    expect((await request(app).get(`/v1/orders/${randomUUID()}`).set(admin.headers)).status).toBe(
+      403,
+    );
   });
 });

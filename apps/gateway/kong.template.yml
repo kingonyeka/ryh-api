@@ -27,6 +27,7 @@ services:
           - /v1/auth/login
           - /v1/auth/register
           - /v1/auth/magic-link
+          - /v1/auth/booking-link
           - /v1/auth/password
           - /v1/auth/google
           - /v1/auth/apple
@@ -145,6 +146,7 @@ services:
         paths:
           - ~/v1/assessments$
           - ~/v1/assessments/[^/]+/profile/email$
+          - ~/v1/bookings$
         strip_path: false
         plugins:
           - name: rate-limiting
@@ -155,13 +157,17 @@ services:
               policy: local
               error_code: 429
               error_message: Too many requests. Please wait a moment and try again.
-      # The assessment (answers, profile, PDF) and Dr. Dieter's side of it.
+      # The assessment, booking, and Dr. Dieter's side of them.
       - name: consultation
         paths:
           - /v1/assessment/questions
           - /v1/assessments
+          - /v1/consultations
+          - /v1/bookings
           - /v1/admin/assessment/questions
           - /v1/admin/assessments
+          - /v1/admin/bookings
+          - /v1/admin/schedule
         strip_path: false
 
   - name: commerce
@@ -228,7 +234,16 @@ plugins:
     config:
       origins: ['${CORS_ORIGINS}']
       methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-      headers: [Authorization, Content-Type, X-Request-Id, Idempotency-Key, X-Assessment-Token]
+      headers:
+        [
+          Authorization,
+          Content-Type,
+          X-Request-Id,
+          Idempotency-Key,
+          X-Assessment-Token,
+          X-Booking-Token,
+          X-Order-Token,
+        ]
       exposed_headers:
         [
           X-Request-Id,

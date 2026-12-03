@@ -1,3 +1,4 @@
+import { bookingNotifications } from './booking';
 import { commerceNotifications } from './commerce';
 import { consultationNotifications } from './consultation';
 import { identityNotifications } from './identity';
@@ -14,6 +15,7 @@ export function buildCatalog(
     ...staffNotifications,
     ...commerceNotifications,
     ...consultationNotifications,
+    ...bookingNotifications,
   ],
 ): Map<string, NotificationDefinition> {
   const catalog = new Map<string, NotificationDefinition>();
