@@ -95,7 +95,7 @@ const installmentView = (part: Installment) => ({
 export function memberOrderView(detail: OrderDetail) {
   const { order } = detail;
   const pending = detail.payments.find(
-    (p) => p.status === 'pending' && p.expiresAt > new Date() && p.checkoutUrl,
+    (p) => p.status === 'pending' && p.expiresAt > new Date() && (p.checkoutUrl || p.clientSecret),
   );
   const next = detail.installments.find((p) => p.status === 'pending' || p.status === 'overdue');
   return {
@@ -103,6 +103,9 @@ export function memberOrderView(detail: OrderDetail) {
     reference: order.reference,
     status: order.status,
     currency: order.currency,
+    country: order.country,
+    subtotal: order.subtotal,
+    creditApplied: order.creditApplied,
     total: order.total,
     amountPaid: order.amountPaid,
     amountRefunded: order.amountRefunded,
@@ -115,8 +118,19 @@ export function memberOrderView(detail: OrderDetail) {
       next && order.status !== 'cancelled' && order.status !== 'refunded'
         ? installmentView(next)
         : null,
+    /** An unfinished checkout to go back to (embedded: mount it again with clientSecret). */
     pendingPayment: pending
-      ? { id: pending.id, checkoutUrl: pending.checkoutUrl, expiresAt: pending.expiresAt }
+      ? {
+          id: pending.id,
+          provider: pending.provider,
+          mode:
+            pending.provider === 'stripe' && !pending.checkoutUrl
+              ? ('embedded' as const)
+              : ('redirect' as const),
+          checkoutUrl: pending.checkoutUrl,
+          clientSecret: pending.clientSecret,
+          expiresAt: pending.expiresAt,
+        }
       : null,
     payments: detail.payments
       .filter((p) => p.status === 'succeeded')
@@ -195,6 +209,9 @@ export function orderEventPayload(order: Order, lines: OrderLine[]) {
     guest: order.userId ? null : { fullName: order.buyerName, phone: order.buyerPhone },
     status: order.status,
     currency: order.currency,
+    country: order.country,
+    subtotal: order.subtotal,
+    creditApplied: order.creditApplied,
     total: order.total,
     amountPaid: order.amountPaid,
     paymentPlan: order.paymentPlan,

@@ -31,6 +31,8 @@ export class FakeDriver implements PaymentDriver {
   createCheckout(request: CheckoutRequest) {
     return Promise.resolve({
       providerCheckoutId: `fake_${request.reference}`,
+      mode: 'redirect' as const,
+      clientSecret: null,
       checkoutUrl: `${this.publicApiUrl}/v1/dev/checkout/${encodeURIComponent(request.reference)}`,
     });
   }

@@ -19,7 +19,9 @@ import {
 import { randomCode } from '../../payments/crypto';
 import type { PaymentProviders } from '../../payments/providers';
 import { ProviderError } from '../../payments/types';
-import { splitAmount } from '../../shared/money';
+import { MIN_CHARGE, splitAmount } from '../../shared/money';
+import type { Db } from '../../shared/outbox';
+import type { CreditService } from '../credits/credit.service';
 import {
   hashGuestToken,
   loadOrderDetail,
@@ -31,9 +33,30 @@ import {
 import type { PaymentProcessor } from '../payments/payment-processor';
 
 export interface CheckoutInput {
-  currency: Currency;
+  /** Leave out to pick from `country`: its Paystack currency, else USD. */
+  currency?: Currency | undefined;
+  /** Two-letter country (from the member's address, or the app's guess). */
+  country?: string | undefined;
   items: { productId: string; metadata?: Record<string, string> | undefined }[];
   installments: number;
+  /** Use the member's credits (default true). */
+  useCredit?: boolean | undefined;
+}
+
+type ProductRow = { product: typeof products.$inferSelect; price: typeof prices.$inferSelect };
+
+/** The price of a basket for one buyer: what each payment will be, after credits. */
+export interface Quote {
+  currency: Currency;
+  country: string | null;
+  provider: Payment['provider'];
+  rows: ProductRow[];
+  subtotal: number;
+  creditAvailable: number;
+  creditApplied: number;
+  total: number;
+  /** Each payment, first one today (credits already taken off it). */
+  parts: number[];
 }
 
 /** A signed-in member (id), or a guest (id null) who gave their name and mobile. */
@@ -69,59 +92,152 @@ export class OrderService {
     private readonly providers: PaymentProviders,
     private readonly processor: PaymentProcessor,
     private readonly logger: Logger,
+    private readonly credits: CreditService,
     private readonly settings: OrderSettings,
   ) {}
 
-  async checkout(buyer: Buyer, input: CheckoutInput) {
-    const driver = this.providers.forCurrency(input.currency);
-    const productIds = input.items.map((item) => item.productId);
-    const rows = await this.db
+  private async priceRows(productIds: string[], currency: Currency) {
+    return this.db
       .select({ product: products, price: prices })
       .from(products)
       .innerJoin(
         prices,
         and(
           eq(prices.productId, products.id),
-          eq(prices.currency, input.currency),
+          eq(prices.currency, currency),
           eq(prices.active, true),
         ),
       )
       .where(and(inArray(products.id, productIds), eq(products.active, true)));
-    const unavailable = productIds.filter((id) => !rows.some((row) => row.product.id === id));
-    if (unavailable.length > 0) {
+  }
+
+  /**
+   * Prices a basket: picks the currency (asked for, or the country's: Paystack currency for the
+   * African countries we serve, USD with Stripe for everyone else), the payment plan (in full, or
+   * e.g. 3 × $549), and the member's credits (taken off the first payment, never below the
+   * provider's minimum charge). Used for the price on the page and again at checkout.
+   */
+  async quote(userId: string | null, input: CheckoutInput, db: Db = this.db): Promise<Quote> {
+    const productIds = [...new Set(input.items.map((item) => item.productId))];
+    const candidates = input.currency
+      ? [input.currency]
+      : this.providers.currenciesFor(input.country);
+    let rows: ProductRow[] = [];
+    let currency: Currency | undefined;
+    for (const option of candidates) {
+      rows = await this.priceRows(productIds, option);
+      if (rows.length === productIds.length) {
+        currency = option;
+        break;
+      }
+    }
+    if (!currency) {
+      const asked = input.currency ?? candidates[0] ?? 'USD';
+      const unavailable = productIds.filter((id) => !rows.some((row) => row.product.id === id));
       throw new AppError(
         400,
         'product_unavailable',
-        `Some items can't be bought in ${input.currency} right now`,
+        `Some items can't be bought in ${asked} right now`,
         undefined,
-        { productIds: [...new Set(unavailable)] },
+        { productIds: unavailable },
       );
     }
+    const route = this.providers.route(input.country, currency);
 
-    if (input.installments > 1) {
+    const count = input.installments;
+    let parts: number[];
+    if (count > 1) {
       const [only] = rows;
-      if (input.items.length !== 1 || !only || input.installments > only.price.maxInstallments) {
+      const price = only?.price;
+      const allowed =
+        input.items.length === 1 &&
+        price !== undefined &&
+        count <= price.maxInstallments &&
+        // A fixed installment price (3 × $549) is for exactly that many payments.
+        (price.installmentAmount === null || count === price.maxInstallments);
+      if (!allowed) {
         throw new AppError(
           400,
           'installments_not_allowed',
           'Paying in installments is only possible for items that offer it, one at a time',
           undefined,
-          { maxInstallments: input.items.length === 1 ? (only?.price.maxInstallments ?? 1) : 1 },
+          { maxInstallments: input.items.length === 1 ? (price?.maxInstallments ?? 1) : 1 },
         );
       }
+      parts =
+        price.installmentAmount !== null
+          ? Array.from({ length: count }, () => price.installmentAmount!)
+          : splitAmount(price.unitAmount, count);
+    } else {
+      parts = [
+        input.items.reduce(
+          (sum, item) => sum + rows.find((r) => r.product.id === item.productId)!.price.unitAmount,
+          0,
+        ),
+      ];
     }
+    const subtotal = parts.reduce((sum, part) => sum + part, 0);
+    if (subtotal <= 0) throw badRequest('The order total must be more than zero');
 
-    const lines = input.items.map((item) => {
-      const { product, price } = rows.find((row) => row.product.id === item.productId)!;
-      return { product, price, metadata: item.metadata ?? {} };
-    });
-    const total = lines.reduce((sum, line) => sum + line.price.unitAmount, 0);
-    if (total <= 0) throw badRequest('The order total must be more than zero');
-    const parts = splitAmount(total, input.installments);
+    const slugs = rows.map((row) => row.product.slug);
+    const creditAvailable = userId ? await this.credits.available(db, userId, currency, slugs) : 0;
+    const creditApplied =
+      input.useCredit === false
+        ? 0
+        : Math.max(0, Math.min(creditAvailable, parts[0]! - MIN_CHARGE[currency]));
+    parts[0] = parts[0]! - creditApplied;
+    return {
+      currency,
+      country: route.country,
+      provider: route.provider,
+      rows,
+      subtotal,
+      creditAvailable,
+      creditApplied,
+      total: subtotal - creditApplied,
+      parts,
+    };
+  }
+
+  /** The price shown before paying ("Pay in full $1,497" / "3 payments of $549", credits). */
+  async preview(userId: string | null, input: CheckoutInput) {
+    const quote = await this.quote(userId, input);
+    return {
+      currency: quote.currency,
+      country: quote.country,
+      provider: quote.provider,
+      checkoutMode: this.checkoutMode(quote.provider),
+      items: quote.rows.map(({ product, price }) => ({
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        unitAmount: price.unitAmount,
+      })),
+      installments: quote.parts.length,
+      subtotal: quote.subtotal,
+      credit: { available: quote.creditAvailable, applied: quote.creditApplied },
+      total: quote.total,
+      dueToday: quote.parts[0],
+      schedule: quote.parts.map((amount, i) => ({ number: i + 1, amount })),
+    };
+  }
+
+  private checkoutMode(provider: Payment['provider']) {
+    return provider === 'stripe' && this.providers.stripePublishableKey ? 'embedded' : 'redirect';
+  }
+
+  async checkout(buyer: Buyer, input: CheckoutInput) {
+    const firstQuote = await this.quote(buyer.id, input);
+    const driver = this.providers.forCurrency(firstQuote.currency);
     const now = new Date();
 
     const guestToken = buyer.id ? null : randomBytes(32).toString('base64url');
-    const { order, payment } = await this.db.transaction(async (tx) => {
+    const { order, payment, lines } = await this.db.transaction(async (tx) => {
+      const { currency, country, rows, subtotal, parts: planned } = firstQuote;
+      const lines = input.items.map((item) => {
+        const { product, price } = rows.find((row) => row.product.id === item.productId)!;
+        return { product, price, metadata: item.metadata ?? {} };
+      });
       const [order] = await tx
         .insert(orders)
         .values({
@@ -131,15 +247,36 @@ export class OrderService {
           buyerName: buyer.fullName ?? null,
           buyerPhone: buyer.phone ?? null,
           guestTokenHash: guestToken ? hashGuestToken(guestToken) : null,
-          currency: input.currency,
-          total,
+          currency,
+          country,
+          subtotal,
+          total: subtotal,
           paymentPlan: input.installments > 1 ? 'installments' : 'full',
           installmentCount: input.installments,
         })
         .returning();
+      // Credits are reserved now (locked), so two checkouts can't spend the same credit.
+      const parts = [planned[0]! + firstQuote.creditApplied, ...planned.slice(1)];
+      const creditApplied =
+        buyer.id && firstQuote.creditApplied > 0
+          ? await this.credits.reserve(
+              tx,
+              buyer.id,
+              currency,
+              rows.map((r) => r.product.slug),
+              firstQuote.creditApplied,
+              order!.id,
+            )
+          : 0;
+      parts[0] = parts[0]! - creditApplied;
+      const [saved] = await tx
+        .update(orders)
+        .set({ creditApplied, total: subtotal - creditApplied })
+        .where(eq(orders.id, order!.id))
+        .returning();
       await tx.insert(orderLines).values(
         lines.map(({ product, price, metadata }) => ({
-          orderId: order!.id,
+          orderId: saved!.id,
           productId: product.id,
           priceId: price.id,
           kind: product.kind,
@@ -155,7 +292,7 @@ export class OrderService {
         .insert(installments)
         .values(
           parts.map((amount, i) => ({
-            orderId: order!.id,
+            orderId: saved!.id,
             number: i + 1,
             amount,
             dueAt: i === 0 ? now : null,
@@ -163,8 +300,8 @@ export class OrderService {
         )
         .returning();
       const first = created.find((part) => part.number === 1)!;
-      const payment = await this.newPayment(tx, order!, first, driver.name);
-      return { order: order!, payment };
+      const payment = await this.newPayment(tx, saved!, first, driver.name);
+      return { order: saved!, payment, lines };
     });
 
     const description = this.describe(
@@ -180,6 +317,7 @@ export class OrderService {
     return {
       order: memberOrderView(await loadOrderDetail(this.db, order.id)),
       payment: started,
+      credit: order.creditApplied > 0 ? { applied: order.creditApplied } : null,
       /** Guests: send it as X-Order-Token to follow the order ("Processing your payment"). */
       guestToken,
     };
@@ -210,10 +348,10 @@ export class OrderService {
       (p) =>
         p.installmentId === part.id &&
         p.status === 'pending' &&
-        p.checkoutUrl &&
+        (p.checkoutUrl || p.clientSecret) &&
         p.expiresAt > new Date(),
     );
-    if (open) return { id: open.id, checkoutUrl: open.checkoutUrl!, expiresAt: open.expiresAt };
+    if (open) return this.paymentView(open);
 
     const driver = this.providers.forCurrency(order.currency);
     const payment = await this.newPayment(this.db, order, part, driver.name);
@@ -301,11 +439,16 @@ export class OrderService {
         expiresAt: payment.expiresAt,
         metadata: { orderId: order.id, paymentId: payment.id, orderReference: order.reference },
       });
-      await this.db
+      const [saved] = await this.db
         .update(payments)
-        .set({ providerCheckoutId: session.providerCheckoutId, checkoutUrl: session.checkoutUrl })
-        .where(eq(payments.id, payment.id));
-      return { id: payment.id, checkoutUrl: session.checkoutUrl, expiresAt: payment.expiresAt };
+        .set({
+          providerCheckoutId: session.providerCheckoutId,
+          checkoutUrl: session.checkoutUrl,
+          clientSecret: session.clientSecret,
+        })
+        .where(eq(payments.id, payment.id))
+        .returning();
+      return this.paymentView(saved!);
     } catch (err) {
       this.logger.error({ err, paymentId: payment.id }, 'Could not start a checkout');
       await this.db
@@ -314,6 +457,25 @@ export class OrderService {
         .where(and(eq(payments.id, payment.id), eq(payments.status, 'pending')));
       throw providerDown(err);
     }
+  }
+
+  /**
+   * What the app needs to take the payment. `mode: embedded` → mount Stripe's form with
+   * `clientSecret` and `publishableKey`; `redirect` → open `checkoutUrl` (Paystack, test page).
+   */
+  paymentView(payment: Payment) {
+    const embedded = payment.provider === 'stripe' && !payment.checkoutUrl && payment.clientSecret;
+    return {
+      id: payment.id,
+      provider: payment.provider,
+      amount: payment.amount,
+      currency: payment.currency,
+      mode: embedded ? ('embedded' as const) : ('redirect' as const),
+      checkoutUrl: payment.checkoutUrl,
+      clientSecret: payment.clientSecret,
+      publishableKey: embedded ? this.providers.stripePublishableKey : null,
+      expiresAt: payment.expiresAt,
+    };
   }
 
   private describe(order: Order, names: string[], installment: number) {

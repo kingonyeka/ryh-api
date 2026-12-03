@@ -242,7 +242,10 @@ describe('a guest books a Fit Consultation', () => {
       payload: { userId, orderId: paid.payload.orderId, email: 'tolu@example.com' },
     });
     const row = await db.query.bookings.findFirst({ where: eq(bookings.id, booking.id) });
-    expect(row).toMatchObject({ userId, guestTokenHash: null });
+    expect(row).toMatchObject({ userId, guestTokenHash: expect.any(String) });
+    // The "You're booked" page can still read it with the guest token.
+    const stillThere = await request(app).get(`/v1/bookings/${booking.id}`).set(headers);
+    expect(stillThere.body.status).toBe('confirmed');
     const assessment = await db.query.assessments.findFirst({
       where: eq(assessments.id, guestAssessment.id),
     });

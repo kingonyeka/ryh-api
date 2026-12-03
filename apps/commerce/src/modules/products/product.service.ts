@@ -14,6 +14,8 @@ export interface PriceInput {
   currency: Currency;
   unitAmount: number;
   maxInstallments: number;
+  /** Each payment when paying in `maxInstallments` parts (e.g. 54900 for 3 × $549). */
+  installmentAmount?: number | null | undefined;
 }
 
 export interface ProductInput {
@@ -22,6 +24,8 @@ export interface ProductInput {
   refId?: string | undefined;
   name: string;
   description?: string | undefined;
+  /** Slugs this product's fee is credited toward (e.g. ['12-week-reset']). */
+  creditFor?: string[] | undefined;
   prices: PriceInput[];
 }
 
@@ -36,10 +40,28 @@ const slugify = (name: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 60) || 'product';
 
+/** The ways to pay: in full, and (if offered) in installments, e.g. 3 × $549 = $1,647. */
+const plansOf = (price: Price) => {
+  const plans = [{ installments: 1, amount: price.unitAmount, total: price.unitAmount }];
+  if (price.maxInstallments > 1) {
+    const amount = price.installmentAmount ?? Math.ceil(price.unitAmount / price.maxInstallments);
+    plans.push({
+      installments: price.maxInstallments,
+      amount,
+      total: price.installmentAmount
+        ? price.installmentAmount * price.maxInstallments
+        : price.unitAmount,
+    });
+  }
+  return plans;
+};
+
 const priceView = (price: Price) => ({
   currency: price.currency,
   unitAmount: price.unitAmount,
   maxInstallments: price.maxInstallments,
+  installmentAmount: price.installmentAmount,
+  plans: plansOf(price),
 });
 
 /**
@@ -71,6 +93,7 @@ export class ProductService {
         refId: product.refId,
         name: product.name,
         description: product.description,
+        creditFor: product.creditFor,
         active: product.active,
         prices: priceRows.filter((p) => p.productId === product.id).map(priceView),
       }))
@@ -143,6 +166,7 @@ export class ProductService {
           refId: input.refId ?? null,
           name: input.name,
           description: input.description ?? '',
+          creditFor: input.creditFor ?? [],
         })
         .returning();
       if (input.prices.length > 0) {
@@ -155,7 +179,7 @@ export class ProductService {
 
   async update(
     id: string,
-    input: Partial<Pick<Product, 'name' | 'description' | 'active' | 'refId'>>,
+    input: Partial<Pick<Product, 'name' | 'description' | 'active' | 'refId' | 'creditFor'>>,
   ) {
     await this.get(id);
     await this.db.update(products).set(input).where(eq(products.id, id));

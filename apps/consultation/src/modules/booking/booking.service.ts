@@ -466,9 +466,12 @@ export class BookingService {
    */
   async linkGuest(orderId: string, userId: string) {
     await this.db.transaction(async (tx) => {
+      // The guest token keeps working: the "You're booked" page may still be polling with it
+      // (the account can be ready before the page sees `confirmed`). A confirmed booking can't
+      // be changed through it anyway.
       const rows = await tx
         .update(bookings)
-        .set({ userId, guestTokenHash: null })
+        .set({ userId })
         .where(and(eq(bookings.orderId, orderId), isNull(bookings.userId)))
         .returning();
       for (const row of rows) {

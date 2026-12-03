@@ -39,6 +39,10 @@ export function buildReceipt(detail: OrderDetail, paymentId: string) {
       amount: line.total,
       amountFormatted: formatMoney(line.total, order.currency),
     })),
+    /** Credit used on the order (taken off the first payment). */
+    creditApplied: order.creditApplied,
+    creditAppliedFormatted:
+      order.creditApplied > 0 ? formatMoney(order.creditApplied, order.currency) : null,
     orderTotal: order.total,
     orderTotalFormatted: formatMoney(order.total, order.currency),
   };
@@ -53,6 +57,10 @@ export function renderReceiptHtml(receipt: ReturnType<typeof buildReceipt>): str
       (l) => `<tr><td>${escape(l.name)}</td><td class="r">${escape(l.amountFormatted)}</td></tr>`,
     )
     .join('');
+  const credit =
+    receipt.creditAppliedFormatted && (!receipt.installment || receipt.installment.number === 1)
+      ? `<tr><td>Credit applied</td><td class="r">−${escape(receipt.creditAppliedFormatted)}</td></tr>`
+      : '';
   const part = receipt.installment
     ? `<p>Installment ${receipt.installment.number} of ${receipt.installment.count} · order total ${escape(receipt.orderTotalFormatted)}</p>`
     : '';
@@ -73,7 +81,7 @@ table{width:100%;border-collapse:collapse;margin:24px 0}td{padding:10px 0;border
 Order ${escape(receipt.orderReference)} · Billed to ${escape(receipt.billedTo)}<br>
 Paid with ${escape(receipt.paymentMethod)}</p>
 ${part}
-<table>${rows}<tr class="total"><td>Amount paid</td><td class="r">${escape(receipt.amountFormatted)}</td></tr></table>
+<table>${rows}${credit}<tr class="total"><td>Amount paid</td><td class="r">${escape(receipt.amountFormatted)}</td></tr></table>
 ${refund}
 <p class="muted">Questions about this payment? Message your consultation team.</p>
 </body></html>`;

@@ -22,6 +22,7 @@ import { PaymentProcessor } from './modules/payments/payment-processor';
 import { PaymentSyncService } from './modules/payments/payment-sync.service';
 import { webhookRouter } from './modules/payments/webhook.routes';
 import { ProductService } from './modules/products/product.service';
+import { CreditService } from './modules/credits/credit.service';
 import type { PaymentProviders } from './payments/providers';
 
 export interface AppSettings {
@@ -34,6 +35,8 @@ export interface AppSettings {
   installmentReminderDays: number;
   installmentGraceDays: number;
   jobsIntervalMs: number;
+  /** How long a credit lasts (default 90 days). */
+  creditValidDays?: number | undefined;
 }
 
 export interface AppDependencies {
@@ -52,23 +55,34 @@ export function createServices({
   settings,
 }: Omit<AppDependencies, 'verifier'>) {
   const { db } = database;
-  const processor = new PaymentProcessor(db, logger, {
-    installmentIntervalDays: settings.installmentIntervalDays,
-  });
+  const credits = new CreditService(db, { validDays: settings.creditValidDays ?? 90 });
+  const processor = new PaymentProcessor(
+    db,
+    logger,
+    { installmentIntervalDays: settings.installmentIntervalDays },
+    credits,
+  );
   const sync = new PaymentSyncService(db, providers, processor, logger);
-  const orders = new OrderService(db, providers, processor, logger, {
+  const orders = new OrderService(db, providers, processor, logger, credits, {
     appUrl: settings.appUrl,
     checkoutExpiryMinutes: settings.checkoutExpiryMinutes,
   });
   const products = new ProductService(db);
   const adminOrders = new AdminOrdersService(db, providers, processor, sync, logger);
-  const jobs = new CommerceJobs(db, sync, processor, logger, {
-    intervalMs: settings.jobsIntervalMs,
-    reminderDays: settings.installmentReminderDays,
-    graceDays: settings.installmentGraceDays,
-  });
-  const events = new CommerceEventHandler(db, logger);
-  return { processor, sync, orders, products, adminOrders, jobs, events };
+  const jobs = new CommerceJobs(
+    db,
+    sync,
+    processor,
+    logger,
+    {
+      intervalMs: settings.jobsIntervalMs,
+      reminderDays: settings.installmentReminderDays,
+      graceDays: settings.installmentGraceDays,
+    },
+    credits,
+  );
+  const events = new CommerceEventHandler(db, logger, credits);
+  return { processor, sync, orders, products, adminOrders, jobs, events, credits };
 }
 
 /** Builds the commerce HTTP app. Kept apart from main.ts so tests can create it directly. */
@@ -92,10 +106,19 @@ export function createApp(deps: AppDependencies, services = createServices(deps)
       orders: services.orders,
       products: services.products,
       providers,
+      credits: services.credits,
       sync: services.sync,
     }),
   );
-  app.use(adminRouter({ db, verifier, orders: services.adminOrders, products: services.products }));
+  app.use(
+    adminRouter({
+      db,
+      verifier,
+      orders: services.adminOrders,
+      products: services.products,
+      credits: services.credits,
+    }),
+  );
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

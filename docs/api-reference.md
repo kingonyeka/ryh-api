@@ -249,60 +249,61 @@ message under its input:
 
 ## Screens → endpoints
 
-| Screen                                                         | Endpoint(s)                                                   |
-| -------------------------------------------------------------- | ------------------------------------------------------------- |
-| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                      |
-| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                               |
-| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                               |
-| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details     |
-| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                             |
-| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)          |
-| Log in                                                         | `POST /v1/auth/login`                                         |
-| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`                  |
-| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                    |
-| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                       |
-| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                    |
-| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                             |
-| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                               |
-| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                          |
-| "This link has expired"                                        | `410 reset_link_expired` from check or reset                  |
-| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                                |
-| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                        |
-| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                         |
-| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`                |
-| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                          |
-| Log out                                                        | `POST /v1/auth/logout`                                        |
-| Profile & settings → Profile                                   | `GET /v1/account/me`, `PATCH /v1/account/profile`             |
-| Update your profile photo (Save / Remove / Undo)               | `PUT` / `DELETE /v1/account/photo`, `POST …/photo/undo`       |
-| Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`            |
-| Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences` |
-| Profile & settings → Security                                  | `POST /v1/account/password`                                   |
-| Assessment intro → "Start assessment"                          | `POST /v1/assessments` (guests keep `guestToken`)             |
-| Question 1–6 ("Saved"), "Skip", "Prefer not to say"            | `PUT /v1/assessments/:id/answers/:key`                        |
-| "Review your answers" / "Edit"                                 | `GET /v1/assessments/:id`, then `PUT …/answers/:key`          |
-| "Submit answers" → "Building your profile"                     | `POST /v1/assessments/:id/submit`                             |
-| "Here's your Metabolic-Weight Profile"                         | `GET /v1/assessments/:id/profile`                             |
-| "Download PDF" / "Email my profile"                            | `GET …/profile/pdf` / `POST …/profile/email`                  |
-| Dashboard "Your assessment profile"                            | `GET /v1/assessments/latest`                                  |
-| Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`                                      |
-| "Pay" button                                                   | `POST /v1/checkout` → go to `payment.checkoutUrl`             |
-| "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`         |
-| "Payment didn't go through · Try again"                        | `POST /v1/orders/:id/installments/1/pay`                      |
-| My orders / Billing history                                    | `GET /v1/orders`                                              |
-| Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`            |
-| "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`              |
-| Book · "Choose your consultation"                              | `GET /v1/consultations/types`                                 |
-| Book · calendar and times, "Next available"                    | `GET /v1/consultations/availability`                          |
-| Picking a time ("Held for 10:00")                              | `POST /v1/bookings` (guests keep `guestToken`)                |
-| "That time was just booked"                                    | `409 slot_taken` → `nextAvailable`                            |
-| "Change" (time)                                                | `PATCH /v1/bookings/:id`                                      |
-| Book · "Your details"                                          | `PUT /v1/bookings/:id/details`                                |
-| Book · Pay                                                     | `POST /v1/checkout` with the booking's `checkout` payload     |
-| "You're booked"                                                | `GET /v1/bookings/:id` until `status: confirmed`              |
-| Email link "Sign in securely" (`/auth/booking-link?token=…`)   | `POST /v1/auth/booking-link`                                  |
-| "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                           |
-| Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                          |
-| Dashboard "Your next consultation"                             | `GET /v1/bookings`                                            |
+| Screen                                                         | Endpoint(s)                                                       |
+| -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                          |
+| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                                   |
+| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                                   |
+| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details         |
+| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                                 |
+| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)              |
+| Log in                                                         | `POST /v1/auth/login`                                             |
+| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`                      |
+| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                        |
+| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                           |
+| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                        |
+| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                                 |
+| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                                   |
+| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                              |
+| "This link has expired"                                        | `410 reset_link_expired` from check or reset                      |
+| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                                    |
+| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                            |
+| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                             |
+| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`                    |
+| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                              |
+| Log out                                                        | `POST /v1/auth/logout`                                            |
+| Profile & settings → Profile                                   | `GET /v1/account/me`, `PATCH /v1/account/profile`                 |
+| Update your profile photo (Save / Remove / Undo)               | `PUT` / `DELETE /v1/account/photo`, `POST …/photo/undo`           |
+| Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`                |
+| Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences`     |
+| Profile & settings → Security                                  | `POST /v1/account/password`                                       |
+| Assessment intro → "Start assessment"                          | `POST /v1/assessments` (guests keep `guestToken`)                 |
+| Question 1–6 ("Saved"), "Skip", "Prefer not to say"            | `PUT /v1/assessments/:id/answers/:key`                            |
+| "Review your answers" / "Edit"                                 | `GET /v1/assessments/:id`, then `PUT …/answers/:key`              |
+| "Submit answers" → "Building your profile"                     | `POST /v1/assessments/:id/submit`                                 |
+| "Here's your Metabolic-Weight Profile"                         | `GET /v1/assessments/:id/profile`                                 |
+| "Download PDF" / "Email my profile"                            | `GET …/profile/pdf` / `POST …/profile/email`                      |
+| Dashboard "Your assessment profile"                            | `GET /v1/assessments/latest`                                      |
+| Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`, `GET /v1/checkout/quote`                |
+| "Your consultation fee is credited"                            | `GET /v1/credits`, `credit` in the quote                          |
+| "Pay" button                                                   | `POST /v1/checkout` → mount `clientSecret` or go to `checkoutUrl` |
+| "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`             |
+| "Payment didn't go through · Try again"                        | `POST /v1/orders/:id/installments/1/pay`                          |
+| My orders / Billing history                                    | `GET /v1/orders`                                                  |
+| Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`                |
+| "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`                  |
+| Book · "Choose your consultation"                              | `GET /v1/consultations/types`                                     |
+| Book · calendar and times, "Next available"                    | `GET /v1/consultations/availability`                              |
+| Picking a time ("Held for 10:00")                              | `POST /v1/bookings` (guests keep `guestToken`)                    |
+| "That time was just booked"                                    | `409 slot_taken` → `nextAvailable`                                |
+| "Change" (time)                                                | `PATCH /v1/bookings/:id`                                          |
+| Book · "Your details"                                          | `PUT /v1/bookings/:id/details`                                    |
+| Book · Pay                                                     | `POST /v1/checkout` with the booking's `checkout` payload         |
+| "You're booked"                                                | `GET /v1/bookings/:id` until `status: confirmed`                  |
+| Email link "Sign in securely" (`/auth/booking-link?token=…`)   | `POST /v1/auth/booking-link`                                      |
+| "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                               |
+| Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                              |
+| Dashboard "Your next consultation"                             | `GET /v1/bookings`                                                |
 
 ---
 
@@ -1352,9 +1353,20 @@ Let the time go (leaving the page) → `204`. `409 booking_not_held` once paid.
 ### Payments (commerce)
 
 Money is always an **integer in the smallest unit**: cents for USD, kobo for NGN
-(`15000` USD = $150.00, `7500000` NGN = ₦75,000.00). The currency picks the provider: USD →
-Stripe, NGN → Paystack. On staging (until real keys are added) both use a **test checkout page**
-with Pay and "Card declined" buttons.
+(`15000` USD = $150.00, `7500000` NGN = ₦75,000.00).
+
+**Where the buyer is decides how they pay.** Send `country` (two letters: from the member's
+address, or your best guess for a guest). Nigeria (and any other African country switched on in
+`PAYSTACK_COUNTRIES`: Ghana GHS, Kenya KES, South Africa ZAR) pays in its own currency through
+**Paystack**; everyone else pays in **USD through Stripe**. A product with no price in the local
+currency is sold in USD. You can still send `currency` to force one.
+
+**Stripe is embedded** (Stripe Embedded Checkout): the card form sits inside our page, no redirect.
+The payment comes back with `mode: "embedded"`, a `clientSecret` and `publishableKey`; mount it
+with Stripe.js: `stripe.createEmbeddedCheckoutPage({ clientSecret })` (`@stripe/react-stripe-js`:
+`EmbeddedCheckoutProvider`). Paystack (and the test page) are `mode: "redirect"`: open
+`checkoutUrl` (or Paystack Popup with `clientSecret`, its access code). On staging, until real
+keys are added, everything uses the **test checkout page** with Pay and "Card declined" buttons.
 
 **`Idempotency-Key` header.** `POST /v1/checkout`, `…/installments/:n/pay` and admin refunds
 need one: a new UUID (`crypto.randomUUID()`) per click of the button, reused if you retry the
@@ -1364,8 +1376,11 @@ running → `409 request_in_progress`.
 
 **The flow on the frontend:**
 
-1. Product page: `GET /v1/products/:slug` (or `?kind=video&refId=…` from another service's page).
-2. "Pay" → `POST /v1/checkout` → redirect the browser to `payment.checkoutUrl`.
+1. Product page: `GET /v1/products/:slug` (or `?kind=video&refId=…` from another service's page),
+   then `GET /v1/checkout/quote?productId=…&country=…[&installments=3]` for the price to show:
+   currency, "Pay in full" / "3 payments of $549", and credits taken off today's payment.
+2. "Pay" → `POST /v1/checkout` → `payment.mode` `embedded`: mount Stripe's form with
+   `payment.clientSecret`; `redirect`: send the browser to `payment.checkoutUrl`.
 3. The member comes back to **`/checkout/complete?order=<id>`** (or `/checkout/cancelled?order=<id>`
    if they backed out) on the client app. On that page call `POST /v1/orders/:id/sync` and show
    the status: `active` or `paid` = success; still `pending_payment` = "Waiting for
@@ -1391,16 +1406,95 @@ Query (all optional): `kind` (`consultation`, `video`, `program`, `other`), `ref
       "name": "12-Week Metabolic Reset",
       "description": "Pay in full, or in 3 monthly installments.",
       "active": true,
+      "creditFor": [],
       "prices": [
-        { "currency": "USD", "unitAmount": 60000, "maxInstallments": 3 },
-        { "currency": "NGN", "unitAmount": 45000000, "maxInstallments": 3 }
+        {
+          "currency": "USD",
+          "unitAmount": 149700,
+          "maxInstallments": 3,
+          "installmentAmount": 54900,
+          "plans": [
+            { "installments": 1, "amount": 149700, "total": 149700 },
+            { "installments": 3, "amount": 54900, "total": 164700 }
+          ]
+        }
       ]
     }
   ]
 }
 ```
 
-`maxInstallments` > 1 → show "Pay in full" and "Pay in N installments".
+`plans` are the buttons: "Pay in full $1,497" and "3 payments of $549". `installmentAmount: null`
+means the price is split evenly. `creditFor` lists what this product's fee counts toward (the
+Fit Consultation → `12-week-reset`).
+
+#### `GET /v1/checkout/quote` 🔓 or 🔑
+
+`?productId=…&country=NG&installments=3&useCredit=true` (all but `productId` optional;
+`currency` forces one). Signed in, the member's credits are counted.
+
+```json
+{
+  "currency": "USD",
+  "country": "US",
+  "provider": "stripe",
+  "checkoutMode": "embedded",
+  "items": [
+    {
+      "productId": "…",
+      "slug": "12-week-reset",
+      "name": "12-Week Metabolic Reset",
+      "unitAmount": 149700
+    }
+  ],
+  "installments": 3,
+  "subtotal": 164700,
+  "credit": { "available": 14900, "applied": 14900 },
+  "total": 149800,
+  "dueToday": 40000,
+  "schedule": [
+    { "number": 1, "amount": 40000 },
+    { "number": 2, "amount": 54900 },
+    { "number": 3, "amount": 54900 }
+  ]
+}
+```
+
+Credits come off the **first** payment, never below the provider's minimum ($0.50).
+`400 installments_not_allowed` (`maxInstallments`; a fixed plan like 3 × $549 is 1 or 3 payments
+only), `400 product_unavailable`.
+
+#### `GET /v1/checkout/config` 🔓
+
+`{ "stripePublishableKey": "pk_live_…" | null, "currencies": ["NGN", "USD"] }`: load Stripe.js
+once with the key.
+
+#### `GET /v1/credits` 🔑
+
+"Your credits" (usable ones, soonest to expire first):
+
+```json
+{
+  "credits": [
+    {
+      "id": "…",
+      "currency": "USD",
+      "amount": 14900,
+      "remaining": 14900,
+      "appliesTo": [{ "slug": "12-week-reset", "name": "12-Week Metabolic Reset" }],
+      "reason": "Metabolic Reset Fit Consultation fee",
+      "status": "active",
+      "expiresAt": "2027-03-03T…",
+      "createdAt": "…"
+    }
+  ]
+}
+```
+
+A paid Fit Consultation gives its fee as a credit toward the 12-week Reset for **90 days**
+(guests: once their account exists). It's used automatically at checkout (`useCredit: false` to
+keep it), comes back if that order is cancelled or refunded, and is taken back if the
+consultation is refunded.
 
 #### `GET /v1/products/:idOrSlug` 🔓
 
@@ -1410,13 +1504,15 @@ One product, same shape. `404 product_not_found`.
 
 ```json
 {
-  "currency": "NGN",
+  "country": "NG",
   "items": [{ "productId": "5c8d…", "metadata": { "bookingId": "…" } }],
-  "installments": 3
+  "installments": 3,
+  "useCredit": true
 }
 ```
 
-`installments`: 1 (default) = pay in full. `metadata` (optional, up to 10 string values) is
+`country` picks the currency (see above), or send `currency` (`USD`, `NGN`, `GHS`, `KES`, `ZAR`).
+`installments`: 1 (default) = pay in full. `useCredit` (default `true`) uses the member's credits. `metadata` (optional, up to 10 string values) is
 passed on to the service that sold the item.
 
 **Guests** (not signed in) add `"guest": { "fullName", "email", "phone" }` (without it:
@@ -1434,6 +1530,9 @@ out (`403`).
     "reference": "ORD-C7SC8NAZ",
     "status": "pending_payment",
     "currency": "NGN",
+    "country": "NG",
+    "subtotal": 45000000,
+    "creditApplied": 0,
     "total": 45000000,
     "amountPaid": 0,
     "amountRefunded": 0,
@@ -1467,7 +1566,10 @@ out (`403`).
     },
     "pendingPayment": {
       "id": "…",
+      "provider": "paystack",
+      "mode": "redirect",
       "checkoutUrl": "https://checkout.paystack.com/…",
+      "clientSecret": "…",
       "expiresAt": "…"
     },
     "payments": [],
@@ -1477,9 +1579,24 @@ out (`403`).
     "cancelledAt": null,
     "createdAt": "…"
   },
-  "payment": { "id": "…", "checkoutUrl": "https://checkout.paystack.com/…", "expiresAt": "…" }
+  "payment": {
+    "id": "…",
+    "provider": "paystack",
+    "amount": 15000000,
+    "currency": "NGN",
+    "mode": "redirect",
+    "checkoutUrl": "https://checkout.paystack.com/…",
+    "clientSecret": "access-code…",
+    "publishableKey": null,
+    "expiresAt": "…"
+  },
+  "credit": null
 }
 ```
+
+Stripe (USD): `"mode": "embedded"`, `"checkoutUrl": null`, `"clientSecret": "cs_…_secret_…"`,
+`"publishableKey": "pk_…"`. `subtotal` is before credits, `creditApplied` what credits paid,
+`total` what's charged. `credit: { "applied": 14900 }` when credits were used.
 
 The checkout link works for 30 minutes; after that the order is cancelled. Errors:
 `400 idempotency_key_required`, `400 installments_not_allowed`, `400 product_unavailable`
@@ -1504,7 +1621,7 @@ Asks the provider now (the "complete" page). → `200` the order.
 #### `POST /v1/orders/:id/installments/:number/pay` 🔑 + `Idempotency-Key`
 
 "Pay now" for an installment (also "Try again" after a declined card on installment 1).
-→ `200 { "payment": { "id", "checkoutUrl", "expiresAt" } }`; redirect to `checkoutUrl`. An
+→ `200 { "payment": { … } }` (same as checkout's: mount or redirect by `mode`). An
 unfinished checkout for the same installment is returned again rather than duplicated.
 Errors: `409 installment_out_of_order` (pay the earlier one first), `409 installment_paid`,
 `409 order_not_payable`, `404 installment_not_found`.
@@ -1542,21 +1659,29 @@ or fetch it and print). `409 no_receipt` for a payment that didn't go through.
 
 For the providers only (signed). Not for the frontend.
 
+#### Admin app: credits 🔑 (staff)
+
+| Endpoint                        | Permission      |                                                                                                                  |
+| ------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/credits?userId=` | `orders:read`   | All a member's credits (used, expired, revoked too)                                                              |
+| `POST /v1/admin/credits`        | `orders:refund` | Goodwill: `{ "userId", "amount", "currency": "USD", "appliesTo": ["12-week-reset"], "reason", "validDays": 90 }` |
+| `DELETE /v1/admin/credits/:id`  | `orders:refund` | Take back what's left                                                                                            |
+
 #### Admin app: orders and products 🔑 (staff)
 
-| Endpoint                                                | Permission        |                                                                                                                                                |
-| ------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/admin/orders`                                  | `orders:read`     | Search: `q` (reference, email), `status`, `userId`, `from`, `to`, `limit` (≤ 100), `offset`                                                    |
-| `GET /v1/admin/orders/summary`                          | `orders:read`     | Orders and totals by currency and status (dashboard cards)                                                                                     |
-| `GET /v1/admin/orders/:id`                              | `orders:read`     | Everything, including failed payments and provider IDs                                                                                         |
-| `POST /v1/admin/orders/:id/sync`                        | `orders:read`     | Re-check with the provider                                                                                                                     |
-| `POST /v1/admin/orders/:id/refunds` + `Idempotency-Key` | `orders:refund`   | `{ "paymentId", "amount"?, "reason" }`; no amount = all that's left. `400 refund_too_large`, `409 payment_not_refundable`, `502 refund_failed` |
-| `POST /v1/admin/orders/:id/cancel`                      | `orders:refund`   | `{ "reason" }`: cancel an unpaid order                                                                                                         |
-| `GET /v1/admin/products`                                | `products:manage` | Every product, including inactive ones                                                                                                         |
-| `POST /v1/admin/products`                               | `products:manage` | `{ "kind", "name", "slug"?, "refId"?, "description"?, "prices": [{ "currency", "unitAmount", "maxInstallments" }] }` → `201`; `409 slug_taken` |
-| `GET` / `PATCH /v1/admin/products/:id`                  | `products:manage` | Edit `name`, `description`, `active`, `refId`                                                                                                  |
-| `PUT /v1/admin/products/:id/prices/:currency`           | `products:manage` | `{ "unitAmount", "maxInstallments" }`: set or change a price (orders keep the old one)                                                         |
-| `DELETE /v1/admin/products/:id/prices/:currency`        | `products:manage` | Stop selling in that currency                                                                                                                  |
+| Endpoint                                                | Permission        |                                                                                                                                                                                    |
+| ------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/orders`                                  | `orders:read`     | Search: `q` (reference, email), `status`, `userId`, `from`, `to`, `limit` (≤ 100), `offset`                                                                                        |
+| `GET /v1/admin/orders/summary`                          | `orders:read`     | Orders and totals by currency and status (dashboard cards)                                                                                                                         |
+| `GET /v1/admin/orders/:id`                              | `orders:read`     | Everything, including failed payments and provider IDs                                                                                                                             |
+| `POST /v1/admin/orders/:id/sync`                        | `orders:read`     | Re-check with the provider                                                                                                                                                         |
+| `POST /v1/admin/orders/:id/refunds` + `Idempotency-Key` | `orders:refund`   | `{ "paymentId", "amount"?, "reason" }`; no amount = all that's left. `400 refund_too_large`, `409 payment_not_refundable`, `502 refund_failed`                                     |
+| `POST /v1/admin/orders/:id/cancel`                      | `orders:refund`   | `{ "reason" }`: cancel an unpaid order                                                                                                                                             |
+| `GET /v1/admin/products`                                | `products:manage` | Every product, including inactive ones                                                                                                                                             |
+| `POST /v1/admin/products`                               | `products:manage` | `{ "kind", "name", "slug"?, "refId"?, "description"?, "creditFor"?, "prices": [{ "currency", "unitAmount", "maxInstallments", "installmentAmount"? }] }` → `201`; `409 slug_taken` |
+| `GET` / `PATCH /v1/admin/products/:id`                  | `products:manage` | Edit `name`, `description`, `active`, `refId`, `creditFor`                                                                                                                         |
+| `PUT /v1/admin/products/:id/prices/:currency`           | `products:manage` | `{ "unitAmount", "maxInstallments", "installmentAmount" }`: set or change a price (orders keep the old one)                                                                        |
+| `DELETE /v1/admin/products/:id/prices/:currency`        | `products:manage` | Stop selling in that currency                                                                                                                                                      |
 
 Refunds by Stripe usually finish at once; Paystack's finish a little later (the refund shows
 `pending`, then `succeeded`). A full refund makes the order `refunded` and removes access.
@@ -1652,6 +1777,7 @@ All codes the API can return, in one list.
 | `refund_too_large`               | 400    | Admin refund: more than what's left on the payment       |
 | `refund_failed`                  | 502    | Admin refund: the provider refused; try again            |
 | `slug_taken`                     | 409    | Admin: another product uses this slug                    |
+| `credit_not_found`               | 404    | Admin: no such credit                                    |
 | `guest_details_required`         | 400    | Checkout signed out without `guest`                      |
 | `slot_taken`                     | 409    | That time was just booked (`nextAvailable`)              |
 | `slot_unavailable`               | 400    | Dr. Dieter isn't working at that time                    |

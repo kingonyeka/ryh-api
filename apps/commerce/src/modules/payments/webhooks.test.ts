@@ -53,12 +53,14 @@ const paystackWebhook = (payload: object) => {
 async function stripeOrder(installments = 1) {
   const product = await createProduct(db, { usd: 9000 });
   const member = ctx.member();
-  http.reply(200, { id: `cs_${newKey()}`, url: 'https://checkout.stripe.com/c/x' });
+  // Embedded Checkout (the default): Stripe answers with a client secret, no URL.
+  http.reply(200, { id: `cs_${newKey()}`, client_secret: `cs_secret_${newKey()}` });
   const { order, payment } = await checkout(app, member.headers, {
     currency: 'USD',
     items: [{ productId: product.id }],
     installments,
   });
+  expect(payment).toMatchObject({ mode: 'embedded', checkoutUrl: null });
   const row = await db.query.payments.findFirst({ where: eq(payments.id, payment.id) });
   return { member, order, payment: row! };
 }
@@ -68,7 +70,8 @@ describe('Stripe webhooks', () => {
     const { member, order, payment } = await stripeOrder();
     expect(payment).toMatchObject({
       provider: 'stripe',
-      checkoutUrl: 'https://checkout.stripe.com/c/x',
+      checkoutUrl: null,
+      clientSecret: expect.stringMatching(/^cs_secret_/),
     });
     const event = {
       id: `evt_${newKey()}`,

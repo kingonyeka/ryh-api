@@ -24,7 +24,9 @@ const updatedAt = () =>
 /** Money is always an integer in the currency's smallest unit: cents (USD) or kobo (NGN). */
 const money = (name: string) => bigint(name, { mode: 'number' });
 
-export const currency = pgEnum('currency', ['USD', 'NGN']);
+/** USD through Stripe; the African currencies through Paystack (see PAYSTACK_COUNTRIES). */
+export const CURRENCIES = ['USD', 'NGN', 'GHS', 'KES', 'ZAR'] as const;
+export const currency = pgEnum('currency', CURRENCIES);
 
 /** What is being sold. The thing itself lives in its own service; refId points at it. */
 export const productKind = pgEnum('product_kind', ['consultation', 'video', 'program', 'other']);
@@ -80,6 +82,14 @@ export const products = pgTable(
     refId: text('ref_id'),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
+    /**
+     * Buying this gives the member a credit of what they paid, for these products (slugs), e.g.
+     * the Fit Consultation's fee counts toward the 12-week Reset. Empty = no credit.
+     */
+    creditFor: text('credit_for')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -105,6 +115,11 @@ export const prices = pgTable(
     unitAmount: money('unit_amount').notNull(),
     /** The most installments allowed: 1 = pay in full only, 3 = may also pay in 3 parts. */
     maxInstallments: integer('max_installments').notNull().default(1),
+    /**
+     * Each payment when paying in `maxInstallments` parts, e.g. 54900 for "3 × $549" (more than
+     * the full price, as in the designs). Null = the full price split evenly.
+     */
+    installmentAmount: money('installment_amount'),
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),
   },
@@ -131,6 +146,13 @@ export const orders = pgTable(
     /** Guests follow their order with a secret token (only its SHA-256 is kept). */
     guestTokenHash: text('guest_token_hash'),
     currency: currency('currency').notNull(),
+    /** Two-letter country the price was chosen for (decides USD/Stripe or Paystack). */
+    country: text('country'),
+    /** The price before credits: the lines, or installment amount × count. */
+    subtotal: money('subtotal').notNull(),
+    /** Credits used on this order (taken off the first payment). */
+    creditApplied: money('credit_applied').notNull().default(0),
+    /** What is charged: subtotal − creditApplied. */
     total: money('total').notNull(),
     amountPaid: money('amount_paid').notNull().default(0),
     amountRefunded: money('amount_refunded').notNull().default(0),
@@ -226,6 +248,8 @@ export const payments = pgTable(
     currency: currency('currency').notNull(),
     status: paymentStatus('status').notNull().default('pending'),
     checkoutUrl: text('checkout_url'),
+    /** Stripe Embedded Checkout's client secret / Paystack's access code (for the app). */
+    clientSecret: text('client_secret'),
     expiresAt: timestamptz('expires_at').notNull(),
     failureReason: text('failure_reason'),
     /** e.g. RYH-2026-000042, given when the payment succeeds. */
@@ -268,6 +292,62 @@ export const refunds = pgTable(
   (table) => [
     index('refunds_order_idx').on(table.orderId),
     uniqueIndex('refunds_provider_refund_key').on(table.providerRefundId),
+  ],
+);
+
+export const creditStatus = pgEnum('credit_status', ['active', 'used', 'expired', 'revoked']);
+export const redemptionStatus = pgEnum('redemption_status', ['reserved', 'applied', 'released']);
+
+/**
+ * Money a member can put toward certain products, e.g. the $149 Fit Consultation fee toward the
+ * 12-week Reset. Granted when the order that earned it is paid (or by staff as goodwill).
+ */
+export const credits = pgTable(
+  'credits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull(),
+    currency: currency('currency').notNull(),
+    amount: money('amount').notNull(),
+    /** What is left (reserved amounts are already taken off). */
+    remaining: money('remaining').notNull(),
+    /** Product slugs it can be used for. */
+    appliesTo: text('applies_to').array().notNull(),
+    /** What earned it (null = staff goodwill). */
+    sourceOrderId: uuid('source_order_id').references(() => orders.id, { onDelete: 'set null' }),
+    sourceLineId: uuid('source_line_id'),
+    reason: text('reason').notNull(),
+    status: creditStatus('status').notNull().default('active'),
+    grantedById: uuid('granted_by_id'),
+    expiresAt: timestamptz('expires_at').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index('credits_user_idx').on(table.userId, table.status),
+    uniqueIndex('credits_source_line_key').on(table.sourceLineId),
+  ],
+);
+
+/** A credit used on an order: reserved at checkout, applied when paid, released if not. */
+export const creditRedemptions = pgTable(
+  'credit_redemptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    creditId: uuid('credit_id')
+      .notNull()
+      .references(() => credits.id, { onDelete: 'cascade' }),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    amount: money('amount').notNull(),
+    status: redemptionStatus('status').notNull().default('reserved'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index('credit_redemptions_order_idx').on(table.orderId),
+    uniqueIndex('credit_redemptions_credit_order_key').on(table.creditId, table.orderId),
   ],
 );
 
@@ -334,6 +414,8 @@ export const schema = {
   installments,
   payments,
   refunds,
+  credits,
+  creditRedemptions,
   idempotencyKeys,
   webhookEvents,
   processedEvents,
@@ -348,5 +430,7 @@ export type OrderLine = typeof orderLines.$inferSelect;
 export type Installment = typeof installments.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type Refund = typeof refunds.$inferSelect;
+export type Credit = typeof credits.$inferSelect;
+export type CreditRedemption = typeof creditRedemptions.$inferSelect;
 export type Currency = Order['currency'];
 export type Provider = Payment['provider'];

@@ -19,10 +19,13 @@ import {
   installmentParamsSchema,
   orderListSchema,
   orderParamsSchema,
+  quoteSchema,
   receiptParamsSchema,
   receiptQuerySchema,
 } from './order.schemas';
 import type { Buyer, OrderService } from './order.service';
+import type { CreditService } from '../credits/credit.service';
+import { CURRENCIES } from '../../db/schema';
 import { buildReceipt, renderReceiptHtml } from './receipt';
 import { z } from 'zod';
 
@@ -33,10 +36,11 @@ export interface MemberRoutesDeps {
   products: ProductService;
   providers: PaymentProviders;
   sync: PaymentSyncService;
+  credits?: CreditService | undefined;
 }
 
 const catalogQuery = z.object({
-  currency: z.enum(['USD', 'NGN']).optional(),
+  currency: z.enum(CURRENCIES).optional(),
   kind: z.enum(['consultation', 'video', 'program', 'other']).optional(),
   refId: z.string().trim().max(100).optional(),
 });
@@ -49,6 +53,7 @@ export function memberRouter({
   products,
   providers,
   sync,
+  credits,
 }: MemberRoutesDeps): Router {
   const router = Router();
 
@@ -76,6 +81,40 @@ export function memberRouter({
     const guestToken = req.header('x-order-token')?.trim();
     return { userId: req.auth?.id, guestToken: guestToken || undefined };
   };
+
+  /**
+   * GET /v1/checkout/config — what the app needs before paying: Stripe's publishable key (for
+   * the embedded form) and the currencies on offer.
+   */
+  router.get('/v1/checkout/config', (_req, res) => {
+    res.json({
+      stripePublishableKey: providers.stripePublishableKey,
+      currencies: providers.currencies(),
+    });
+  });
+
+  /**
+   * GET /v1/checkout/quote — the price before paying: currency and provider for the country,
+   * "Pay in full" or "3 payments of $549", and (signed in) credits taken off the first payment.
+   */
+  router.get('/v1/checkout/quote', anyone, async (req, res) => {
+    const query = parse(quoteSchema, req.query);
+    const userId = req.auth?.type === 'client' ? req.auth.id : null;
+    res.json(
+      await orders.preview(userId, {
+        currency: query.currency,
+        country: query.country,
+        installments: query.installments,
+        useCredit: query.useCredit,
+        items: [{ productId: query.productId }],
+      }),
+    );
+  });
+
+  /** GET /v1/credits — "Your credits": what the member can put toward other products. */
+  router.get('/v1/credits', ...member, async (req, res) => {
+    res.json({ credits: (await credits?.listForUser(getPrincipal(req).id)) ?? [] });
+  });
 
   /**
    * POST /v1/checkout — creates the order and returns the provider's checkout link. Signed-in

@@ -15,6 +15,7 @@ import { enqueueEvent } from '../../shared/outbox';
 import { orderEventPayload } from '../orders/order-view';
 import type { PaymentProcessor } from '../payments/payment-processor';
 import type { PaymentSyncService } from '../payments/payment-sync.service';
+import type { CreditService } from '../credits/credit.service';
 
 export interface JobSettings {
   intervalMs: number;
@@ -38,6 +39,7 @@ export class CommerceJobs {
     private readonly processor: PaymentProcessor,
     private readonly logger: Logger,
     private readonly settings: JobSettings,
+    private readonly credits?: CreditService,
   ) {}
 
   start() {
@@ -59,11 +61,15 @@ export class CommerceJobs {
     const reconciled = await this.sync.reconcileStale();
     const reminded = await this.sendReminders(now);
     const overdue = await this.markOverdue(now);
+    const creditsExpired = (await this.credits?.expireOld()) ?? 0;
     await this.db
       .delete(idempotencyKeys)
       .where(lt(idempotencyKeys.createdAt, new Date(now.getTime() - IDEMPOTENCY_TTL_MS)));
-    if (expired + reconciled + reminded + overdue > 0) {
-      this.logger.info({ expired, reconciled, reminded, overdue }, 'Commerce jobs ran');
+    if (expired + reconciled + reminded + overdue + creditsExpired > 0) {
+      this.logger.info(
+        { expired, reconciled, reminded, overdue, creditsExpired },
+        'Commerce jobs ran',
+      );
     }
     return { expired, reconciled, reminded, overdue };
   }

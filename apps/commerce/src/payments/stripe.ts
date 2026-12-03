@@ -12,6 +12,13 @@ import {
 } from './types';
 
 const API = 'https://api.stripe.com/v1';
+/**
+ * The API version we're written against, so the account's default doesn't matter. This version
+ * names the checkout modes `embedded_page` / `hosted_page`.
+ */
+export const STRIPE_API_VERSION = '2026-03-25.dahlia';
+
+export type StripeCheckoutUi = 'embedded_page' | 'hosted_page';
 /** Webhooks older than this are refused, so a captured one can't be replayed later. */
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -35,12 +42,14 @@ interface StripeObject {
   amount_total?: number;
   currency?: string;
   failure_reason?: string | null;
-  url?: string;
+  url?: string | null;
+  client_secret?: string | null;
 }
 
 /**
- * Stripe Checkout (hosted page) for USD. Uses Stripe's REST API directly (no SDK): checkout
- * sessions, refunds, and signed webhooks (Stripe-Signature, HMAC-SHA256).
+ * Stripe Checkout for USD: Embedded Checkout (the card form inside our page, mounted with the
+ * session's client secret) or Stripe's hosted page. Uses Stripe's REST API directly (no SDK):
+ * checkout sessions, refunds, and signed webhooks (Stripe-Signature, HMAC-SHA256).
  */
 export class StripeDriver implements PaymentDriver {
   readonly name = 'stripe' as const;
@@ -50,6 +59,7 @@ export class StripeDriver implements PaymentDriver {
     private readonly webhookSecret: string,
     private readonly fetchFn: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly ui: StripeCheckoutUi = 'embedded_page',
   ) {}
 
   private async call<T>(
@@ -62,6 +72,7 @@ export class StripeDriver implements PaymentDriver {
       method,
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
+        'Stripe-Version': STRIPE_API_VERSION,
         ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
@@ -87,8 +98,11 @@ export class StripeDriver implements PaymentDriver {
       '/checkout/sessions',
       {
         mode: 'payment',
-        success_url: request.successUrl,
-        cancel_url: request.cancelUrl,
+        ui_mode: this.ui,
+        // Embedded: one return URL (no cancel: the member just leaves our page).
+        ...(this.ui === 'embedded_page'
+          ? { return_url: request.successUrl }
+          : { success_url: request.successUrl, cancel_url: request.cancelUrl }),
         customer_email: request.email,
         client_reference_id: request.reference,
         expires_at: Math.max(Math.ceil(request.expiresAt.getTime() / 1000), minimum),
@@ -108,8 +122,22 @@ export class StripeDriver implements PaymentDriver {
       // The same payment never creates two Stripe sessions, even if we retry.
       `checkout-${request.reference}`,
     );
+    if (this.ui === 'embedded_page') {
+      if (!session.client_secret) throw new ProviderError('Stripe returned no client secret', true);
+      return {
+        providerCheckoutId: session.id,
+        mode: 'embedded' as const,
+        checkoutUrl: null,
+        clientSecret: session.client_secret,
+      };
+    }
     if (!session.url) throw new ProviderError('Stripe returned no checkout URL', true);
-    return { providerCheckoutId: session.id, checkoutUrl: session.url };
+    return {
+      providerCheckoutId: session.id,
+      mode: 'redirect' as const,
+      checkoutUrl: session.url,
+      clientSecret: null,
+    };
   }
 
   parseWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): WebhookEvent {

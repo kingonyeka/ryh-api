@@ -14,7 +14,7 @@ Before running: `pnpm infra:up`, then `pnpm --filter @ryh/identity dev` and
 `pnpm --filter @ryh/comms dev` (and `@ryh/video` for 11, `@ryh/commerce` for 14–18). 13 and 18
 need `ADMIN_APP_URL` in `.env`. 14–18 need the fake payment provider (`PAYMENT_PROVIDER_USD=fake`,
 `PAYMENT_PROVIDER_NGN=fake`) and the sample products (`pnpm db:seed`). All the commerce flows:
-`bash scripts/e2e/run-all.sh 14 15 16 17 18`. The assessment (19–21) needs `@ryh/consultation`
+`bash scripts/e2e/run-all.sh 14 15 16 17 18 26`. The assessment (19–21) needs `@ryh/consultation`
 running: `bash scripts/e2e/run-all.sh 19 20 21`. Booking (22–25) needs identity, comms, commerce
 and consultation all running with `RABBITMQ_URL` (the booking is confirmed by events):
 `bash scripts/e2e/run-all.sh 22 23 24 25`. Email checks (receipts, profile PDF…) read
@@ -48,6 +48,7 @@ Mailpit, so comms must be running with `RABBITMQ_URL` set.
 | `23-booking-guest.sh`            | A guest end to end: assessment → hold → "That time was just booked" → change → details → guest checkout (declined, retry, paid) → confirmed → "You're booked — sign in" + ICS (Mailpit) → link → code by email → wrong code → password → booking, order and assessment on the account |
 | `24-booking-member.sh`           | A member: details from the account, a second hold replaces the first, pay, "You're booked" + ICS (Mailpit), upcoming list, paid bookings can't be changed, nobody else can see it                                                                                                     |
 | `25-booking-schedule.sh`         | Staff (local only): weekly hours, overlapping blocks refused, two weeks off hides every time, removing it brings them back, bookings list                                                                                                                                             |
+| `26-commerce-pricing-credits.sh` | Quote by country (Nigeria naira, others USD), "3 payments of $549", a Fit Consultation's $149 becomes a credit, taken off the program's first payment, comes back on cancel, receipt shows it; staff goodwill credits (local)                                                         |
 
 Every script makes sure Lee's account exists (signing up if needed) and leaves it as it found
 it: the password, email, phone and notification settings are put back. Tests that would harm

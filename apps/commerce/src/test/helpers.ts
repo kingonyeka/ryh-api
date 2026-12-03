@@ -127,7 +127,7 @@ export async function checkout(
   if (res.status !== 201) throw new Error(`checkout ${res.status} ${JSON.stringify(res.body)}`);
   return res.body as {
     order: { id: string; reference: string; status: string; installments: { number: number }[] };
-    payment: { id: string; checkoutUrl: string; expiresAt: string };
+    payment: { id: string; checkoutUrl: string; expiresAt: string; mode?: string };
   };
 }
 

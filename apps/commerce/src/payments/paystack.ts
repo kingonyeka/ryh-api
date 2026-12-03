@@ -21,6 +21,7 @@ interface PaystackTransaction {
   currency?: string;
   gateway_response?: string;
   authorization_url?: string;
+  access_code?: string;
   /** Refund events */
   refund_reference?: string;
   transaction_reference?: string;
@@ -46,7 +47,7 @@ function outcomeOf(tx: PaystackTransaction): PaymentOutcome {
 }
 
 /**
- * Paystack Checkout (hosted page) for NGN. Uses Paystack's REST API directly (no SDK):
+ * Paystack Checkout (hosted page, or Popup with the access code) for NGN, GHS, KES and ZAR. Uses Paystack's REST API directly (no SDK):
  * transaction initialize/verify, refunds, and signed webhooks (x-paystack-signature,
  * HMAC-SHA512 with the secret key).
  */
@@ -100,7 +101,13 @@ export class PaystackDriver implements PaymentDriver {
       },
     });
     if (!data.authorization_url) throw new ProviderError('Paystack returned no checkout URL', true);
-    return { providerCheckoutId: request.reference, checkoutUrl: data.authorization_url };
+    return {
+      providerCheckoutId: request.reference,
+      mode: 'redirect' as const,
+      checkoutUrl: data.authorization_url,
+      // For Paystack Popup (`resumeTransaction(accessCode)`), if the app prefers it.
+      clientSecret: data.access_code ?? null,
+    };
   }
 
   parseWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): WebhookEvent {

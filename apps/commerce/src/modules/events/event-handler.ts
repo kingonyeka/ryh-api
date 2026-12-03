@@ -3,6 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { EventEnvelope } from '@ryh/events';
 import type { Logger } from '@ryh/logger';
 import { orders, processedEvents, type CommerceSchema } from '../../db/schema';
+import type { CreditService } from '../credits/credit.service';
 
 /** Events commerce reacts to (queue commerce.events). */
 export const CommerceConsumedEvents = {
@@ -14,6 +15,7 @@ export class CommerceEventHandler {
   constructor(
     private readonly db: NodePgDatabase<CommerceSchema>,
     private readonly logger: Logger,
+    private readonly credits?: CreditService,
   ) {}
 
   async handle(event: EventEnvelope): Promise<'duplicate' | 'handled' | 'ignored'> {
@@ -32,7 +34,9 @@ export class CommerceEventHandler {
         .update(orders)
         .set({ userId })
         .where(and(eq(orders.id, orderId), isNull(orders.userId)))
-        .returning({ id: orders.id });
+        .returning();
+      // A guest's paid consultation earns its credit now that there's an account to hold it.
+      for (const order of updated) await this.credits?.grantFromOrder(tx, order);
       this.logger.info(
         { orderId, userId, linked: updated.length },
         'Guest order linked to account',

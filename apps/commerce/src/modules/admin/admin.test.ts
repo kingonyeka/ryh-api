@@ -58,11 +58,9 @@ describe('admin products', () => {
       .put(`/v1/admin/products/${created.body.id}/prices/USD`)
       .set(admin.headers)
       .send({ unitAmount: 35000, maxInstallments: 1 });
-    expect(repriced.body.prices).toContainEqual({
-      currency: 'USD',
-      unitAmount: 35000,
-      maxInstallments: 1,
-    });
+    expect(repriced.body.prices).toContainEqual(
+      expect.objectContaining({ currency: 'USD', unitAmount: 35000, maxInstallments: 1 }),
+    );
     const theirs = await request(app).get(`/v1/orders/${order.id}`).set(member.headers);
     expect(theirs.body.total).toBe(30000);
 
@@ -265,10 +263,19 @@ describe('sample products', () => {
     await seedSampleProducts(db);
     expect(await seedSampleProducts(db)).toBe(0);
     const program = await request(app).get('/v1/products/12-week-reset');
-    expect(program.body.prices).toContainEqual({
-      currency: 'USD',
-      unitAmount: 149700,
-      maxInstallments: 3,
-    });
+    expect(program.body.prices).toContainEqual(
+      expect.objectContaining({
+        currency: 'USD',
+        unitAmount: 149700,
+        maxInstallments: 3,
+        installmentAmount: 54900,
+        plans: [
+          { installments: 1, amount: 149700, total: 149700 },
+          { installments: 3, amount: 54900, total: 164700 },
+        ],
+      }),
+    );
+    const fit = await request(app).get('/v1/products/fit-consultation');
+    expect(fit.body.creditFor).toEqual(['12-week-reset']);
   });
 });
