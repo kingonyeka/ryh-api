@@ -15,6 +15,8 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
     "db:migrate:prod": "node dist/migrate.js",
     "keys:generate": "tsx scripts/generate-signing-key.ts",
+    "staff:create": "tsx --env-file-if-exists=../../.env src/create-staff.ts",
+    "staff:create:prod": "node dist/create-staff.js",
     "smoke:gateway": "tsx --env-file-if-exists=../../.env scripts/smoke-gateway.ts"
   },
   "dependencies": {

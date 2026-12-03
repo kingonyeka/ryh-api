@@ -33,6 +33,7 @@ src/
   catalog/              what each notification says, and who gets it
     types.ts              NotificationDefinition
     identity.ts           sign-up code, welcome, links, password and contact changes
+    staff.ts              admin-app emails: staff invite, reset link, password changed, 2FA reset
     templates/layout.ts   the email layout (HTML + plain text)
     index.ts              the catalog, and the event types comms listens to
   channels/             SMTP (Mailpit), Resend, SendGrid, Twilio, log

@@ -8,11 +8,28 @@ const validEnv = {
   JWT_SIGNING_KEY_ID: 'k1',
   JWT_SIGNING_KEY_BASE64: Buffer.from(generateSigningKey().privateKeyPem).toString('base64'),
   APP_URL: 'http://localhost:3000',
+  ADMIN_APP_URL: 'http://localhost:3100',
   TOKEN_HASH_SECRET: 'a-very-long-secret-used-only-in-tests-1234',
   STORAGE_DRIVER: 'memory',
 };
 
 describe('loadIdentityConfig', () => {
+  it('takes the first super admin as a pair (email and name)', () => {
+    expect(() =>
+      loadIdentityConfig({ ...validEnv, BOOTSTRAP_ADMIN_EMAIL: 'lee@example.com' }),
+    ).toThrow(/BOOTSTRAP_ADMIN_NAME/);
+    expect(
+      loadIdentityConfig({
+        ...validEnv,
+        BOOTSTRAP_ADMIN_EMAIL: 'lee@example.com',
+        BOOTSTRAP_ADMIN_NAME: 'Lee Owonikoko',
+      }).BOOTSTRAP_ADMIN_EMAIL,
+    ).toBe('lee@example.com');
+    expect(() => loadIdentityConfig({ ...validEnv, ADMIN_APP_URL: 'nope' })).toThrow(
+      /ADMIN_APP_URL/,
+    );
+  });
+
   it('applies defaults and decodes the signing key', () => {
     const config = loadIdentityConfig(validEnv);
     expect(config.PORT).toBe(3001);

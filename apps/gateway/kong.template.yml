@@ -34,6 +34,13 @@ services:
           - /v1/account/password
           - /v1/account/email
           - /v1/account/phone
+          # Staff sign-in (admin app): password, 2FA codes, invites and reset links.
+          - /v1/staff/auth/login
+          - /v1/staff/auth/mfa
+          - /v1/staff/auth/invite
+          - /v1/staff/auth/password
+          - /v1/staff/me/password
+          - /v1/staff/me/recovery-codes
         strip_path: false
         plugins:
           - name: rate-limiting
@@ -63,11 +70,17 @@ services:
               policy: local
               error_code: 429
               error_message: Too many photo uploads. Please wait a moment and try again.
-      # Everything else identity serves: refresh, logout, account, public keys.
+      # Everything else identity serves: refresh, logout, account, public keys, and the
+      # admin app's staff, roles and members screens.
       - name: identity
         paths:
           - /v1/auth
           - /v1/account
+          - /v1/staff
+          - /v1/admin/staff
+          - /v1/admin/roles
+          - /v1/admin/permissions
+          - /v1/admin/members
           - /.well-known/jwks.json
         strip_path: false
 

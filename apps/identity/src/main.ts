@@ -5,6 +5,11 @@ import { createApp } from './app';
 import { loadIdentityConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import { bootstrapSuperAdmin } from './modules/staff/bootstrap';
+import { StaffAdminService } from './modules/staff/staff-admin.service';
+import { StaffSessionService } from './modules/staff/staff-session.service';
+import { StaffTokens } from './modules/staff/staff-tokens';
+import { createTokenHasher } from './shared/crypto';
 import { createWaker } from './shared/wake';
 
 async function main() {
@@ -19,6 +24,22 @@ async function main() {
 
   if (settings.exposeSecretsInLogs) {
     logger.warn('DEV_LOG_AUTH_SECRETS is on: sign-up codes and links will appear in the logs');
+  }
+
+  if (config.BOOTSTRAP_ADMIN_EMAIL && config.BOOTSTRAP_ADMIN_NAME) {
+    const hashToken = createTokenHasher(settings.tokenHashSecret);
+    const admin = new StaffAdminService({
+      db: database.db,
+      sessions: new StaffSessionService(database.db, signer, hashToken),
+      tokens: new StaffTokens(database.db, hashToken),
+      logger,
+      adminAppUrl: settings.adminAppUrl,
+      exposeSecretsInLogs: settings.exposeSecretsInLogs,
+    });
+    await bootstrapSuperAdmin(database.db, admin, logger, {
+      email: config.BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
+      fullName: config.BOOTSTRAP_ADMIN_NAME,
+    });
   }
 
   // Local MinIO: creates the bucket on first run. Other drivers need nothing.

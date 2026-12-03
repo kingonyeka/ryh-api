@@ -70,6 +70,7 @@ bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 | `10-notifications.sh`            | The bell (comms)                                            |
 | `11-videos.sh`                   | Video catalog                                               |
 | `12-gateway.sh`                  | CORS, request IDs, rate limits, body limit, direct calls    |
+| `13-staff.sh`                    | Admin app: staff invite, 2FA, roles, members (local)        |
 
 They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
 codes and links from Mailpit by themselves, print every request as a curl command, and put the
@@ -270,6 +271,54 @@ curl "$API/v1/videos/metabolic-masterclass"
 ```
 
 The catalog is empty until videos are added (staff upload comes later).
+
+### Admin app (staff)
+
+Staff sign in with a password **and** an authenticator code. Make a super admin first:
+
+```bash
+# Locally (prints the invite link; the email also lands in Mailpit)
+pnpm staff:create --email you@example.com --name "Your Name"
+```
+
+On staging, set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` on `ryh-identity` in Render;
+the invite arrives by email (README → Deploying to Render).
+
+```bash
+INVITE=paste-the-token-from-the-link
+
+# Set a password → answers { "mfa": "setup", "mfaToken": "…" }
+curl -X POST "$API/v1/staff/auth/invite/accept" -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$INVITE\",\"password\":\"Admin2026Pass\"}"
+MFA=paste-the-mfaToken
+
+# The QR code: add "secret" to your authenticator app (Google Authenticator → + → Enter a setup key)
+curl -X POST "$API/v1/staff/auth/mfa/setup" -H 'Content-Type: application/json' \
+  -d "{\"mfaToken\":\"$MFA\"}"
+
+# The 6-digit code from the app → signed in, with 10 recovery codes (keep them)
+curl -X POST "$API/v1/staff/auth/mfa/setup/confirm" -H 'Content-Type: application/json' \
+  -c staff-cookies.txt -d "{\"mfaToken\":\"$MFA\",\"code\":\"123456\"}"
+STAFF_TOKEN=paste-the-accessToken
+
+# Next time: password, then code
+curl -X POST "$API/v1/staff/auth/login" -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","password":"Admin2026Pass"}'
+curl -X POST "$API/v1/staff/auth/mfa/verify" -H 'Content-Type: application/json' \
+  -c staff-cookies.txt -d '{"mfaToken":"…","code":"123456"}'
+
+# Who am I, roles, members
+curl "$API/v1/staff/me" -H "Authorization: Bearer $STAFF_TOKEN"
+curl "$API/v1/admin/roles" -H "Authorization: Bearer $STAFF_TOKEN"
+curl "$API/v1/admin/members?q=lee" -H "Authorization: Bearer $STAFF_TOKEN"
+
+# Invite a colleague with a role (roleIds from /v1/admin/roles)
+curl -X POST "$API/v1/admin/staff/invites" -H "Authorization: Bearer $STAFF_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"colleague@example.com","fullName":"Ada Obi","roleIds":["…"]}'
+```
+
+`staff-cookies.txt` holds the staff refresh cookie. Delete it when you're done.
 
 ---
 

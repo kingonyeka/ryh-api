@@ -36,7 +36,7 @@ The client web app and the admin web app are separate frontends that only ever t
 | Shared packages                    | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`     |
 | **identity** — auth                | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple     |
 | identity — account                 | ✅ Profile, photo, email/phone change, password, notifications       |
-| identity — staff & roles           | ⏳ Planned (admin log-in, roles, permissions)                        |
+| identity — staff & roles           | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin  |
 | Kong API gateway                   | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits       |
 | **comms**                          | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries       |
 | **video**                          | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next |
@@ -104,7 +104,8 @@ The main ideas:
   the request that caused it.
 - **Admin isn't a separate service.** Admin endpoints live inside the service that owns the
   data (for example `GET /v1/admin/consultations` in care). They are protected by staff
-  permissions, and the admin app is just another frontend.
+  permissions, and the admin app is just another frontend. Every permission is listed once, in
+  [`packages/auth/src/permissions.ts`](packages/auth/src/permissions.ts).
 
 ---
 
@@ -211,17 +212,23 @@ sequenceDiagram
 
 Identity's events so far:
 
-| Event                                          | Sent when                        | comms sends                              |
-| ---------------------------------------------- | -------------------------------- | ---------------------------------------- |
-| `identity.registration_code.requested.v1`      | Sign-up step 1, or resend        | 6-digit code by SMS and email            |
-| `identity.user.registered.v1`                  | An account is created (any way)  | Welcome email + in-app                   |
-| `identity.magic_link.requested.v1`             | "Email me a sign-in link"        | Sign-in link email                       |
-| `identity.password_reset.requested.v1`         | "Forgot password"                | Reset link email                         |
-| `identity.password.changed.v1`                 | Password reset or changed        | "Your password was changed" + in-app     |
-| `identity.contact_change_code.requested.v1`    | Changing email or phone          | Code to the **new** email or number      |
-| `identity.contact.changed.v1`                  | Email or phone changed           | Alert to the old email + in-app          |
-| `identity.user.updated.v1`                     | Name, photo, time zone… changed  | (updates comms' copy of the contact)     |
-| `identity.notification_preferences.updated.v1` | Notifications tab saved or reset | (updates comms' copy of the preferences) |
+| Event                                           | Sent when                            | comms sends                              |
+| ----------------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| `identity.registration_code.requested.v1`       | Sign-up step 1, or resend            | 6-digit code by SMS and email            |
+| `identity.user.registered.v1`                   | An account is created (any way)      | Welcome email + in-app                   |
+| `identity.magic_link.requested.v1`              | "Email me a sign-in link"            | Sign-in link email                       |
+| `identity.password_reset.requested.v1`          | "Forgot password"                    | Reset link email                         |
+| `identity.password.changed.v1`                  | Password reset or changed            | "Your password was changed" + in-app     |
+| `identity.contact_change_code.requested.v1`     | Changing email or phone              | Code to the **new** email or number      |
+| `identity.contact.changed.v1`                   | Email or phone changed               | Alert to the old email + in-app          |
+| `identity.user.updated.v1`                      | Name, photo, time zone… changed      | (updates comms' copy of the contact)     |
+| `identity.notification_preferences.updated.v1`  | Notifications tab saved or reset     | (updates comms' copy of the preferences) |
+| `identity.user.disabled.v1` / `enabled.v1`      | Staff disabled / re-enabled a member | —                                        |
+| `identity.staff.invited.v1`                     | Staff invited (or `staff:create`)    | Invite email (admin app link)            |
+| `identity.staff_password_reset.requested.v1`    | Staff "Forgot password"              | Reset link email (admin app link)        |
+| `identity.staff.password_changed.v1`            | Staff password reset or changed      | "Your admin password was changed"        |
+| `identity.staff.mfa_reset.v1`                   | An admin reset someone's 2FA         | "Two-step verification was reset"        |
+| `identity.staff.updated.v1` / `role.changed.v1` | Staff or role edited (audit)         | —                                        |
 
 ### How comms sends a notification
 
@@ -384,10 +391,37 @@ sequenceDiagram
 A refund (`commerce.order.refunded.v1`) revokes access. The video provider (Mux or Cloudflare
 Stream) will be confirmed before playback is built. Details: [`apps/video/README.md`](apps/video/README.md).
 
-### ⏳ Staff (admin) access
+### ✅ Staff (admin app) access
 
-Staff log in through identity too. Their tokens have `typ: "staff"` and the permissions from
-their roles. Each service protects its `/v1/admin/*` routes with `requirePermission(...)`.
+Staff are separate from members (own tables, cookie and endpoints under `/v1/staff/*`), and
+**every staff member uses an authenticator app (2FA)**. Nobody signs up as staff.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T as Terminal / start-up
+  participant I as identity
+  participant C as comms
+  participant A as Admin app
+  T->>I: staff:create (or BOOTSTRAP_ADMIN_* at start-up): first super admin
+  I->>C: identity.staff.invited.v1
+  C-->>A: invite email: /auth/accept-invite?token=…
+  A->>I: POST /v1/staff/auth/invite/accept (password)
+  I-->>A: { mfa: "setup", mfaToken }
+  A->>I: POST /v1/staff/auth/mfa/setup → QR code
+  A->>I: POST /v1/staff/auth/mfa/setup/confirm (6-digit code)
+  I-->>A: accessToken (typ: staff, perms) + recovery codes + staff cookie
+  A->>I: POST /v1/admin/staff/invites (invite colleagues with roles)
+```
+
+- **Roles** are named sets of permissions (e.g. "Support": `members:read`, `members:manage`).
+  The **Super admin** role has every permission, including future ones, and can't be changed.
+- **Staff tokens** carry `typ: "staff"` and the permissions from their roles. Each service
+  protects its `/v1/admin/*` routes with `requirePermission('…')`.
+- **Safety rules:** you can only give or remove permissions you hold yourself; there is always
+  one active super admin; nobody can deactivate themselves or reset their own 2FA; deactivating
+  someone signs them out everywhere.
+- Endpoints: [API reference → Admin app](docs/api-reference.md#admin-app-staff-sign-in).
 
 ---
 
@@ -438,28 +472,19 @@ git clone <repo-url> ryh-api
 cd ryh-api
 pnpm install
 
-# 1. Environment file
-Copy-Item .env.example .env
+# 1. .env: copies .env.example and generates the signing key and TOKEN_HASH_SECRET
+pnpm env:init
 
-# 2. Identity's signing key: prints JWT_SIGNING_KEY_ID and JWT_SIGNING_KEY_BASE64.
-#    Paste both into .env (never into .env.example).
-pnpm --filter @ryh/identity keys:generate
+# 2. Start Postgres, Redis, RabbitMQ, Mailpit, MinIO and Kong; build; create every service's tables
+pnpm local:up
 
-# 3. TOKEN_HASH_SECRET: paste the output into .env
-node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-
-# 4. Start Postgres, Redis, RabbitMQ, Mailpit, MinIO and the Kong gateway
-pnpm infra:up
-
-# 5. Create identity's tables
-pnpm --filter @ryh/identity db:migrate
-
-# 6. Run it
+# 3. Run identity (and, in more terminals, comms and video)
 pnpm --filter @ryh/identity dev
-
-# 7. (Video work) create video's tables and run it in a second terminal
-pnpm --filter @ryh/video db:migrate
+pnpm --filter @ryh/comms dev
 pnpm --filter @ryh/video dev
+
+# 4. (Admin app work) make yourself a super admin; open the printed link in the admin app
+pnpm staff:create --email you@example.com --name "Your Name"
 ```
 
 Then check it: <http://localhost:3001/health/ready> should answer
@@ -573,6 +598,10 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
   (and strips any a client sends). Services refuse requests without it (`403 gateway_required`),
   so nobody can skip Kong's rate limits by calling a service's own URL. Health checks are exempt.
 - **CSRF:** cookie endpoints refuse browser requests from origins that aren't in `CORS_ORIGINS`.
+- **Staff:** separate accounts, cookie (`ryh_staff_refresh`, path `/v1/staff/auth`) and
+  12-hour sessions. Authenticator app (TOTP) required for everyone; secrets encrypted with
+  AES-256-GCM; each code works once; 10 single-use recovery codes. Permissions come from roles
+  and are re-checked from the database on identity's admin endpoints.
 - **Brute force:** 5 wrong codes per sign-up; 5 wrong passwords → 15-minute pause; resend
   timers. On top of that, Kong allows 20 requests a minute per IP to the sign-in, sign-up, link
   and reset endpoints, and 300 a minute elsewhere.
@@ -612,10 +641,17 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
    `JWT_SIGNING_KEY_BASE64` (from step 1), `GOOGLE_CLIENT_IDS`, `CLOUDINARY_URL`
    (Cloudinary → API Keys → API environment variable), `RABBITMQ_URL` (CloudAMQP → your
    instance → AMQP URL; the same value on identity and comms) and `RESEND_API_KEY` (Resend →
-   API Keys, Sending access). `TOKEN_HASH_SECRET` is generated by
+   API Keys, Sending access), and `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` (the first
+   super admin; see below). `TOKEN_HASH_SECRET` is generated by
    Render. On an existing Blueprint, add new `sync: false` values in the service's
    **Environment** tab before merging.
 4. Click **Apply**. Check `https://ryh-gateway.onrender.com/health`.
+
+**The first super admin on staging.** Render's free plan has no shell and the database only
+accepts Render's services, so `staff:create` can't reach it. Instead, set
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` on `ryh-identity`. On its next start, while
+there are no staff at all, identity invites that person (the email goes out through comms; with
+`DEV_LOG_AUTH_SECRETS=true` the link is also in identity's logs). After that it does nothing.
 
 **video isn't deployed yet.** Until it is, Kong's `VIDEO_URL` defaults to
 `http://video.invalid`, so `/v1/videos` answers `502` on staging. To deploy it: add an

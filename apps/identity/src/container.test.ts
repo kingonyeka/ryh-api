@@ -11,6 +11,7 @@ describe('createContainer', () => {
       JWT_SIGNING_KEY_ID: 'k1',
       JWT_SIGNING_KEY_BASE64: Buffer.from(generateSigningKey().privateKeyPem).toString('base64'),
       APP_URL: 'http://localhost:3000',
+      ADMIN_APP_URL: 'http://localhost:3100',
       TOKEN_HASH_SECRET: 'a-very-long-secret-used-only-in-tests-1234',
       CORS_ORIGINS: 'http://localhost:3000',
       LOG_LEVEL: 'silent',
