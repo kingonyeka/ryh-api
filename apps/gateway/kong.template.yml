@@ -1,5 +1,5 @@
 # Kong declarative configuration (DB-less): every route and plugin the gateway has.
-# The IDENTITY_URL, VIDEO_URL, COMMS_URL, CORS_ORIGINS and GATEWAY_SECRET placeholders are filled in by docker-entrypoint.sh,
+# The IDENTITY_URL, VIDEO_URL, COMMS_URL, COMMERCE_URL, CORS_ORIGINS and GATEWAY_SECRET placeholders are filled in by docker-entrypoint.sh,
 # so the same file works locally and on Render.
 _format_version: '3.0'
 
@@ -123,6 +123,48 @@ services:
       - name: comms
         paths:
           - /v1/notifications
+        strip_path: false
+
+  - name: commerce
+    url: ${COMMERCE_URL}
+    connect_timeout: 5000
+    # Checkout and refunds wait for the payment provider.
+    read_timeout: 30000
+    write_timeout: 30000
+    # Never replay a request: money moves on POSTs (they carry Idempotency-Keys as well).
+    retries: 0
+    plugins:
+      - name: request-transformer
+        config:
+          remove:
+            headers: [X-Gateway-Secret]
+          add:
+            headers: ['X-Gateway-Secret:${GATEWAY_SECRET}']
+    routes:
+      # Checkout and "Pay now": a tighter limit against card-testing.
+      - name: commerce-checkout
+        paths:
+          - /v1/checkout
+          - ~/v1/orders/[^/]+/installments/[0-9]+/pay$
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 20
+              hour: 200
+              limit_by: ip
+              policy: local
+              error_code: 429
+              error_message: Too many checkout attempts. Please wait a moment and try again.
+      # The shop, orders, receipts, the admin side, provider webhooks and the test checkout page.
+      - name: commerce
+        paths:
+          - /v1/products
+          - /v1/orders
+          - /v1/webhooks
+          - /v1/dev/checkout
+          - /v1/admin/orders
+          - /v1/admin/products
         strip_path: false
 
 routes:

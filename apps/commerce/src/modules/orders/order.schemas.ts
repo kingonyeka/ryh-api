@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+const metadata = z
+  .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/), z.string().max(200))
+  .refine((value) => Object.keys(value).length <= 10, { message: 'At most 10 metadata keys' })
+  .optional();
+
+export const checkoutSchema = z.object({
+  currency: z.enum(['USD', 'NGN']),
+  items: z
+    .array(
+      z.object({
+        productId: z.uuid(),
+        /** From the service that sent the member here, e.g. { bookingId: "…" }. */
+        metadata,
+      }),
+    )
+    .min(1, 'Choose at least one item')
+    .max(10),
+  /** 1 = pay in full; more (e.g. 3) = installments, where the item allows it. */
+  installments: z.coerce.number().int().min(1).max(12).default(1),
+});
+
+export const orderListSchema = z.object({
+  status: z
+    .enum(['pending_payment', 'active', 'overdue', 'paid', 'cancelled', 'refunded'])
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const orderParamsSchema = z.object({ id: z.uuid() });
+export const installmentParamsSchema = z.object({
+  id: z.uuid(),
+  number: z.coerce.number().int().min(1).max(12),
+});
+export const receiptParamsSchema = z.object({ id: z.uuid(), paymentId: z.uuid() });
+export const receiptQuerySchema = z.object({ format: z.enum(['json', 'html']).default('json') });

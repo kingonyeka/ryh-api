@@ -1,13 +1,18 @@
+import { commerceNotifications } from './commerce';
 import { identityNotifications } from './identity';
 import { staffNotifications } from './staff';
 import type { NotificationDefinition } from './types';
 
 /**
  * Every notification comms knows, by event type. Add new services' lists here, e.g.
- * ...consultationNotifications, ...commerceNotifications, ...videoNotifications.
+ * ...consultationNotifications, ...videoNotifications.
  */
 export function buildCatalog(
-  definitions: NotificationDefinition[] = [...identityNotifications, ...staffNotifications],
+  definitions: NotificationDefinition[] = [
+    ...identityNotifications,
+    ...staffNotifications,
+    ...commerceNotifications,
+  ],
 ): Map<string, NotificationDefinition> {
   const catalog = new Map<string, NotificationDefinition>();
   for (const definition of definitions) {

@@ -38,6 +38,12 @@ describe('token signing and verification', () => {
     expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
+  it('carries the email when given one', async () => {
+    const withEmail = await verifier.verify(signer.sign({ ...client, email: 'a@b.co' }).token);
+    expect(withEmail.email).toBe('a@b.co');
+    expect((await verifier.verify(signer.sign(client).token)).email).toBeUndefined();
+  });
+
   it('omits the session for service tokens', async () => {
     const { token } = signer.sign({ id: 'commerce', type: 'service', permissions: [] });
     const principal = await verifier.verify(token);

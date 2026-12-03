@@ -3,7 +3,8 @@
 Everything here runs in a terminal with **curl**, so there's no Postman to set up. Every flow that
 exists today is covered: sign-up, log-in, passwordless links, forgot password, sessions,
 profile, photo, email and phone changes, password changes, notification preferences, the
-notification bell and the video catalog.
+notification bell, the video catalog, the admin app and payments (checkout, installments,
+receipts, refunds).
 
 There are two ways to use it:
 
@@ -320,6 +321,51 @@ curl -X POST "$API/v1/admin/staff/invites" -H "Authorization: Bearer $STAFF_TOKE
 
 `staff-cookies.txt` holds the staff refresh cookie. Delete it when you're done.
 
+### Payments (commerce)
+
+Locally and on staging (until real keys) payments use the **test checkout page**: no real money.
+Locally, add the example products once: `pnpm --filter @ryh/commerce seed`.
+
+```bash
+# The shop
+curl "$API/v1/products"
+curl "$API/v1/products/12-week-program"
+PRODUCT=paste-the-id
+
+# Checkout: 3 installments in naira. A new Idempotency-Key per click; resend the same one to retry.
+KEY=$(node -p 'crypto.randomUUID()')
+curl -X POST "$API/v1/checkout" -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $KEY" -H 'Content-Type: application/json' \
+  -d "{\"currency\":\"NGN\",\"items\":[{\"productId\":\"$PRODUCT\"}],\"installments\":3}"
+# → 201 {"order":{"id":"…","status":"pending_payment",…},"payment":{"checkoutUrl":"…/v1/dev/checkout/PAY-…"}}
+ORDER=paste-order.id
+
+# Open checkoutUrl in a browser and press Pay (or "Card declined"), or press it with curl:
+curl -X POST "$API/v1/dev/checkout/PAY-XXXXXXXXXXXX/pay"      # → 303 back to the app
+
+curl "$API/v1/orders/$ORDER" -H "Authorization: Bearer $TOKEN"  # → "status":"active", nextInstallment 2
+
+# "Pay now" for installment 2 → a new checkoutUrl
+curl -X POST "$API/v1/orders/$ORDER/installments/2/pay" -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')"
+
+# History and receipts
+curl "$API/v1/orders" -H "Authorization: Bearer $TOKEN"
+curl "$API/v1/orders/$ORDER/payments/PAYMENT_ID/receipt" -H "Authorization: Bearer $TOKEN"
+curl "$API/v1/orders/$ORDER/payments/PAYMENT_ID/receipt?format=html" \
+  -H "Authorization: Bearer $TOKEN" -o receipt.html                # open in a browser
+
+# Admin (needs orders:read / orders:refund; a super admin has both)
+curl "$API/v1/admin/orders?q=ORD-" -H "Authorization: Bearer $STAFF_TOKEN"
+curl "$API/v1/admin/orders/summary" -H "Authorization: Bearer $STAFF_TOKEN"
+curl -X POST "$API/v1/admin/orders/$ORDER/refunds" -H "Authorization: Bearer $STAFF_TOKEN" \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" -H 'Content-Type: application/json' \
+  -d '{"paymentId":"PAYMENT_ID","reason":"Customer asked"}'
+```
+
+Stripe test card: `4242 4242 4242 4242`, any future date, any CVC. Paystack test card:
+`4084 0840 8408 4081`, any future date, CVV `408`, PIN `0000`, OTP `123456`.
+
 ---
 
 ## When something fails
@@ -334,5 +380,6 @@ curl -X POST "$API/v1/admin/staff/invites" -H "Authorization: Bearer $STAFF_TOKE
 | `403 gateway_required`                     | You called a service's own port: use Kong (`:8000`)                  |
 | `409 email_already_registered`             | The account exists: log in instead                                   |
 | No email in Mailpit                        | comms isn't running, or identity has no `RABBITMQ_URL` in `.env`     |
+| `422 idempotency_key_reused`               | New request, old `Idempotency-Key`: make a new one                   |
 
 Every error has a `code`. The full list is in [`api-reference.md`](api-reference.md#error-codes).

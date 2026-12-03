@@ -44,7 +44,11 @@ describe('POST /v1/auth/refresh', () => {
 
     const res = await request(app).post('/v1/auth/refresh').set('cookie', cookie);
     expect(res.status).toBe(200);
-    expect(await auth.verifier.verify(res.body.accessToken)).toMatchObject({ id: userId });
+    // The email rides along, e.g. for commerce's payment receipts.
+    expect(await auth.verifier.verify(res.body.accessToken)).toMatchObject({
+      id: userId,
+      email: expect.stringMatching(/@example\.com$/),
+    });
 
     const next = parseSetCookie(res.headers['set-cookie'])!;
     expect(next.cookie).not.toBe(cookie);

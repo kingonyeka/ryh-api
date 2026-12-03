@@ -66,7 +66,7 @@ export const videos = pgTable(
 
 /**
  * Who may watch which premium video. Created when commerce says an order was paid
- * (commerce.order.paid.v1), revoked when it says it was refunded.
+ * (commerce.order.confirmed.v1), revoked when it says it was refunded.
  */
 export const videoEntitlements = pgTable(
   'video_entitlements',

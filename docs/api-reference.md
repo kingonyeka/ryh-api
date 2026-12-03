@@ -28,6 +28,7 @@ file grows with each service.
    - [Notifications (the bell)](#notifications-the-bell)
    - [Admin app: staff sign-in](#admin-app-staff-sign-in)
    - [Admin app: team, roles and members](#admin-app-team-roles-and-members)
+   - [Payments (commerce)](#payments-commerce)
    - [System](#system)
 6. [Error codes](#error-codes)
 7. [Open questions for frontend](#open-questions-for-frontend)
@@ -275,6 +276,13 @@ message under its input:
 | Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`            |
 | Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences` |
 | Profile & settings → Security                                  | `POST /v1/account/password`                                   |
+| Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`                                      |
+| "Pay" button                                                   | `POST /v1/checkout` → go to `payment.checkoutUrl`             |
+| "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`         |
+| "Payment didn't go through · Try again"                        | `POST /v1/orders/:id/installments/1/pay`                      |
+| My orders / Billing history                                    | `GET /v1/orders`                                              |
+| Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`            |
+| "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`              |
 
 ---
 
@@ -977,6 +985,212 @@ refresh (at most 15 minutes).
 
 ---
 
+### Payments (commerce)
+
+Money is always an **integer in the smallest unit**: cents for USD, kobo for NGN
+(`15000` USD = $150.00, `7500000` NGN = ₦75,000.00). The currency picks the provider: USD →
+Stripe, NGN → Paystack. On staging (until real keys are added) both use a **test checkout page**
+with Pay and "Card declined" buttons.
+
+**`Idempotency-Key` header.** `POST /v1/checkout`, `…/installments/:n/pay` and admin refunds
+need one: a new UUID (`crypto.randomUUID()`) per click of the button, reused if you retry the
+same click. The same key and body give back the first answer, so a double click or a retry after
+a timeout never pays twice. Same key, different body → `422 idempotency_key_reused`; still
+running → `409 request_in_progress`.
+
+**The flow on the frontend:**
+
+1. Product page: `GET /v1/products/:slug` (or `?kind=video&refId=…` from another service's page).
+2. "Pay" → `POST /v1/checkout` → redirect the browser to `payment.checkoutUrl`.
+3. The member comes back to **`/checkout/complete?order=<id>`** (or `/checkout/cancelled?order=<id>`
+   if they backed out) on the client app. On that page call `POST /v1/orders/:id/sync` and show
+   the status: `active` or `paid` = success; still `pending_payment` = "Waiting for
+   confirmation" (poll `GET /v1/orders/:id` every few seconds; the webhook usually lands within
+   seconds).
+
+**Order statuses:** `pending_payment` (not paid yet) · `active` (installments under way) ·
+`overdue` (an installment is late) · `paid` · `cancelled` · `refunded`.
+
+#### `GET /v1/products` 🔓
+
+Query (all optional): `kind` (`consultation`, `video`, `program`, `other`), `refId`, `currency`.
+
+```json
+{
+  "currencies": ["NGN", "USD"],
+  "products": [
+    {
+      "id": "5c8d…",
+      "slug": "12-week-program",
+      "kind": "program",
+      "refId": "12-week-program",
+      "name": "12-week coaching program",
+      "description": "Pay in full, or in 3 monthly installments.",
+      "active": true,
+      "prices": [
+        { "currency": "USD", "unitAmount": 60000, "maxInstallments": 3 },
+        { "currency": "NGN", "unitAmount": 45000000, "maxInstallments": 3 }
+      ]
+    }
+  ]
+}
+```
+
+`maxInstallments` > 1 → show "Pay in full" and "Pay in N installments".
+
+#### `GET /v1/products/:idOrSlug` 🔓
+
+One product, same shape. `404 product_not_found`.
+
+#### `POST /v1/checkout` 🔑 + `Idempotency-Key`
+
+```json
+{
+  "currency": "NGN",
+  "items": [{ "productId": "5c8d…", "metadata": { "bookingId": "…" } }],
+  "installments": 3
+}
+```
+
+`installments`: 1 (default) = pay in full. `metadata` (optional, up to 10 string values) is
+passed on to the service that sold the item.
+
+→ `201`
+
+```json
+{
+  "order": {
+    "id": "9224…",
+    "reference": "ORD-C7SC8NAZ",
+    "status": "pending_payment",
+    "currency": "NGN",
+    "total": 45000000,
+    "amountPaid": 0,
+    "amountRefunded": 0,
+    "amountDue": 45000000,
+    "paymentPlan": "installments",
+    "installmentCount": 3,
+    "lines": [
+      {
+        "id": "…",
+        "productId": "5c8d…",
+        "kind": "program",
+        "refId": "12-week-program",
+        "name": "12-week coaching program",
+        "unitAmount": 45000000,
+        "quantity": 1,
+        "total": 45000000,
+        "metadata": {}
+      }
+    ],
+    "installments": [
+      { "number": 1, "amount": 15000000, "dueAt": "…", "status": "pending", "paidAt": null },
+      { "number": 2, "amount": 15000000, "dueAt": "…", "status": "pending", "paidAt": null },
+      { "number": 3, "amount": 15000000, "dueAt": "…", "status": "pending", "paidAt": null }
+    ],
+    "nextInstallment": {
+      "number": 1,
+      "amount": 15000000,
+      "dueAt": "…",
+      "status": "pending",
+      "paidAt": null
+    },
+    "pendingPayment": {
+      "id": "…",
+      "checkoutUrl": "https://checkout.paystack.com/…",
+      "expiresAt": "…"
+    },
+    "payments": [],
+    "refunds": [],
+    "confirmedAt": null,
+    "paidAt": null,
+    "cancelledAt": null,
+    "createdAt": "…"
+  },
+  "payment": { "id": "…", "checkoutUrl": "https://checkout.paystack.com/…", "expiresAt": "…" }
+}
+```
+
+The checkout link works for 30 minutes; after that the order is cancelled. Errors:
+`400 idempotency_key_required`, `400 installments_not_allowed`, `400 product_unavailable`
+(inactive or no price in that currency), `400 currency_not_supported`,
+`401 token_outdated` (sign in again), `502 payment_provider_unavailable` (try again).
+
+#### `GET /v1/orders` 🔑
+
+"My orders", newest first. Query: `status`, `limit` (≤ 50, default 20), `offset`.
+→ `200 { "orders": [order, …], "total": 3 }`
+
+#### `GET /v1/orders/:id` 🔑
+
+One order (shape above). `payments` lists the successful ones:
+`{ id, installmentNumber, amount, receiptNumber, paidAt }`. `404 order_not_found` (also for
+someone else's order).
+
+#### `POST /v1/orders/:id/sync` 🔑
+
+Asks the provider now (the "complete" page). → `200` the order.
+
+#### `POST /v1/orders/:id/installments/:number/pay` 🔑 + `Idempotency-Key`
+
+"Pay now" for an installment (also "Try again" after a declined card on installment 1).
+→ `200 { "payment": { "id", "checkoutUrl", "expiresAt" } }`; redirect to `checkoutUrl`. An
+unfinished checkout for the same installment is returned again rather than duplicated.
+Errors: `409 installment_out_of_order` (pay the earlier one first), `409 installment_paid`,
+`409 order_not_payable`, `404 installment_not_found`.
+
+#### `POST /v1/orders/:id/cancel` 🔑
+
+Abandon an order that was never paid. → `200` the order (`cancelled`).
+`409 order_not_cancellable` once anything is paid.
+
+#### `GET /v1/orders/:id/payments/:paymentId/receipt` 🔑
+
+```json
+{
+  "receiptNumber": "RYH-2026-000042",
+  "paidAt": "…",
+  "orderReference": "ORD-C7SC8NAZ",
+  "billedTo": "lee@example.com",
+  "currency": "NGN",
+  "amount": 15000000,
+  "amountFormatted": "₦150,000.00",
+  "refunded": 0,
+  "refundedFormatted": null,
+  "paymentMethod": "Paystack",
+  "installment": { "number": 1, "count": 3 },
+  "lines": [
+    { "name": "12-week coaching program", "amount": 45000000, "amountFormatted": "₦450,000.00" }
+  ]
+}
+```
+
+`?format=html` → a printable page ("Download receipt" can open it in a new tab with the token,
+or fetch it and print). `409 no_receipt` for a payment that didn't go through.
+
+#### `POST /v1/webhooks/stripe` · `POST /v1/webhooks/paystack`
+
+For the providers only (signed). Not for the frontend.
+
+#### Admin app: orders and products 🔑 (staff)
+
+| Endpoint                                                | Permission        |                                                                                                                                                |
+| ------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/orders`                                  | `orders:read`     | Search: `q` (reference, email), `status`, `userId`, `from`, `to`, `limit` (≤ 100), `offset`                                                    |
+| `GET /v1/admin/orders/summary`                          | `orders:read`     | Orders and totals by currency and status (dashboard cards)                                                                                     |
+| `GET /v1/admin/orders/:id`                              | `orders:read`     | Everything, including failed payments and provider IDs                                                                                         |
+| `POST /v1/admin/orders/:id/sync`                        | `orders:read`     | Re-check with the provider                                                                                                                     |
+| `POST /v1/admin/orders/:id/refunds` + `Idempotency-Key` | `orders:refund`   | `{ "paymentId", "amount"?, "reason" }`; no amount = all that's left. `400 refund_too_large`, `409 payment_not_refundable`, `502 refund_failed` |
+| `POST /v1/admin/orders/:id/cancel`                      | `orders:refund`   | `{ "reason" }`: cancel an unpaid order                                                                                                         |
+| `GET /v1/admin/products`                                | `products:manage` | Every product, including inactive ones                                                                                                         |
+| `POST /v1/admin/products`                               | `products:manage` | `{ "kind", "name", "slug"?, "refId"?, "description"?, "prices": [{ "currency", "unitAmount", "maxInstallments" }] }` → `201`; `409 slug_taken` |
+| `GET` / `PATCH /v1/admin/products/:id`                  | `products:manage` | Edit `name`, `description`, `active`, `refId`                                                                                                  |
+| `PUT /v1/admin/products/:id/prices/:currency`           | `products:manage` | `{ "unitAmount", "maxInstallments" }`: set or change a price (orders keep the old one)                                                         |
+| `DELETE /v1/admin/products/:id/prices/:currency`        | `products:manage` | Stop selling in that currency                                                                                                                  |
+
+Refunds by Stripe usually finish at once; Paystack's finish a little later (the refund shows
+`pending`, then `succeeded`). A full refund makes the order `refunded` and removes access.
+
 ### System
 
 | Endpoint                     | Purpose                                                                     |
@@ -1039,6 +1253,27 @@ All codes identity can return, in one list.
 | `password_contains_email`        | 400    | Change password: contains email                          |
 | `video_not_found`                | 404    | Video doesn't exist or isn't published                   |
 | `notification_not_found`         | 404    | Notification doesn't exist or isn't theirs               |
+| `idempotency_key_required`       | 400    | Checkout / pay / refund without `Idempotency-Key`        |
+| `idempotency_key_reused`         | 422    | Same `Idempotency-Key` with a different body             |
+| `request_in_progress`            | 409    | Same `Idempotency-Key` still being processed             |
+| `product_not_found`              | 404    | Product doesn't exist                                    |
+| `product_unavailable`            | 400    | Product inactive or not sold in that currency            |
+| `currency_not_supported`         | 400    | Payments in that currency are switched off               |
+| `installments_not_allowed`       | 400    | More installments than the product allows                |
+| `token_outdated`                 | 401    | Checkout: the token has no email; sign in again          |
+| `payment_provider_unavailable`   | 502    | Stripe/Paystack didn't answer; try again                 |
+| `order_not_found`                | 404    | Order doesn't exist or isn't theirs                      |
+| `order_not_payable`              | 409    | Order is cancelled or refunded                           |
+| `order_not_cancellable`          | 409    | Something is already paid                                |
+| `installment_not_found`          | 404    | No installment with that number                          |
+| `installment_out_of_order`       | 409    | Pay the earlier installment first                        |
+| `installment_paid`               | 409    | That installment is already paid                         |
+| `payment_not_found`              | 404    | Payment doesn't exist on that order                      |
+| `no_receipt`                     | 409    | That payment didn't go through                           |
+| `payment_not_refundable`         | 409    | Admin refund: the payment didn't succeed                 |
+| `refund_too_large`               | 400    | Admin refund: more than what's left on the payment       |
+| `refund_failed`                  | 502    | Admin refund: the provider refused; try again            |
+| `slug_taken`                     | 409    | Admin: another product uses this slug                    |
 
 ---
 

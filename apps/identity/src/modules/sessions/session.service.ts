@@ -45,7 +45,11 @@ export class SessionService {
   ) {}
 
   /** Signs a user in. Pass a transaction to make it part of a larger change (e.g. sign-up). */
-  async start(user: Pick<User, 'id'>, meta: SessionMeta, db: Db = this.db): Promise<IssuedSession> {
+  async start(
+    user: Pick<User, 'id' | 'email'>,
+    meta: SessionMeta,
+    db: Db = this.db,
+  ): Promise<IssuedSession> {
     const refreshToken = randomToken();
     const sessionExpiresAt = new Date(
       Date.now() + (meta.persistent ? PERSISTENT_SESSION_MS : BROWSER_SESSION_MS),
@@ -63,7 +67,7 @@ export class SessionService {
       })
       .returning({ id: sessions.id });
 
-    return this.issue(user.id, session!.id, refreshToken, sessionExpiresAt, meta.persistent);
+    return this.issue(user, session!.id, refreshToken, sessionExpiresAt, meta.persistent);
   }
 
   /** Swaps a refresh token for a new access token and a new refresh token. */
@@ -102,7 +106,7 @@ export class SessionService {
       .returning({ id: sessions.id });
     if (rotated.length === 0) throw sessionExpired();
 
-    return this.issue(user.id, current.id, nextToken, current.expiresAt, current.persistent);
+    return this.issue(user, current.id, nextToken, current.expiresAt, current.persistent);
   }
 
   /** Logs out this device. Unknown or already-ended sessions are ignored. */
@@ -127,17 +131,19 @@ export class SessionService {
   }
 
   private issue(
-    userId: string,
+    user: Pick<User, 'id' | 'email'>,
     sessionId: string,
     refreshToken: string,
     sessionExpiresAt: Date,
     persistent: boolean,
   ): IssuedSession {
     const { token, expiresAt } = this.signer.sign({
-      id: userId,
+      id: user.id,
       type: 'client',
       sessionId,
       permissions: CLIENT_PERMISSIONS,
+      // So other services (e.g. commerce, for payment receipts) know where to send them.
+      email: user.email,
     });
     return {
       accessToken: token,

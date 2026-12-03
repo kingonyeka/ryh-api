@@ -10,6 +10,16 @@ export interface BaseAppOptions {
   bodyLimit?: string;
 }
 
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** The exact bytes of a JSON body, for checking webhook signatures. */
+      rawBody?: Buffer;
+    }
+  }
+}
+
 /**
  * The same starting point for every service: security headers, request IDs, request logs and
  * JSON parsing. Each service adds its routes, then notFoundHandler() and errorHandler().
@@ -30,7 +40,15 @@ export function createBaseApp({ logger, bodyLimit = '100kb' }: BaseAppOptions): 
       autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
     }),
   );
-  app.use(express.json({ limit: bodyLimit }));
+  // The raw bytes are kept too: payment providers sign the exact body they send.
+  app.use(
+    express.json({
+      limit: bodyLimit,
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = buf;
+      },
+    }),
+  );
 
   return app;
 }
