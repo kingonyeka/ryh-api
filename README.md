@@ -461,7 +461,7 @@ sequenceDiagram
   B->>CA: GET …/profile/pdf · POST …/profile/email
   CA-->>MQ: consultation.profile.email_requested.v1 (PDF attached)
   MQ->>CM: email with the PDF
-  Note over CA: On the call, Dr. Dieter asks his 6 questions;<br/>staff record the answers and complete the profile
+  Note over CA: On the call, Dr. Dieter asks his 6 questions,<br/>staff record the answers and complete the profile
 ```
 
 - **12 questions in two halves.** 6 online (anyone, no account needed), 6 from Dr. Dieter's
