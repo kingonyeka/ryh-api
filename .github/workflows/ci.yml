@@ -64,4 +64,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      # Each Dockerfile copies every package its service needs (Render builds these images).
+      - run: bash scripts/check-images.sh
       - run: pnpm test

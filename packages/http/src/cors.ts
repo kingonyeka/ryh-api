@@ -31,7 +31,7 @@ export function cors({
     if (origin && allowed.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       if (credentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id,Retry-After');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id,X-Trace-Id,Retry-After');
     }
 
     if (req.method === 'OPTIONS') {

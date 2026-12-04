@@ -113,6 +113,10 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
   `"+1 (555) 014-2290"` is stored as `"+15550142290"`.
 - **Request IDs:** every response has an `X-Request-Id` header, and every error body has a
   `requestId`. Include it when you report a bug, so the backend can find the logs.
+- **Trace IDs:** with monitoring on (staging and production), every response also has an
+  `X-Trace-Id` header and every error body a `traceId`: the whole request, step by step, in
+  Grafana. Show it on error screens ("Reference: …") next to the request ID. The frontend may
+  send a W3C `traceparent` header to join its own traces to ours.
 - **CORS:** the gateway allows the origins in the backend's `CORS_ORIGINS` (locally
   `http://localhost:3000`). Tell the backend team if your dev server uses another port.
 - **Rate limits:** per IP, 20 requests a minute to the sign-in, sign-up, sign-in link and
@@ -196,6 +200,7 @@ problem details, with `Content-Type: application/problem+json`:
   "detail": "That password doesn't match",
   "code": "invalid_password",
   "requestId": "fad31451-7c9b-4186-905d-37d9b1d2536d",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
   "attemptsRemaining": 2
 }
 ```

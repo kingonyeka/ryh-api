@@ -66,7 +66,7 @@ sequenceDiagram
   Or link a video already on Vimeo by its link or ID.
 - **Processing:** a job asks Vimeo every minute about `processing` videos → `ready` (duration,
   thumbnail, player URL) or `failed`. Staff publish when ready.
-- Locally and on staging `VIDEO_PROVIDER=fake`: a test player page, files "encode" instantly.
+- Locally and on staging `VIDEO_PROVIDER=fake`: a test player page (`GET /v1/videos/dev-player/:id`), and uploads go to `PATCH /v1/videos/dev-upload/:id` and "encode" instantly. Neither route exists with `vimeo`.
 
 ## Layout
 

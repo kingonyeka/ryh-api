@@ -1,6 +1,9 @@
+// Must stay the first import: monitoring has to start before anything else loads.
+import './instrument';
 import { ensureDatabaseExists, runMigrations } from '@ryh/db';
 import { connectEventBus, createWaker, OutboxRelay } from '@ryh/events';
 import { startServer } from '@ryh/http';
+import { productAnalytics, reportFatalError, shutdownObservability } from '@ryh/observability';
 import { createApp, createServices } from './app';
 import { loadVideoConfig } from './config';
 import { createContainer } from './container';
@@ -33,7 +36,14 @@ async function main() {
   const wake = createWaker(config.WAKE_URLS, logger);
   const relay =
     bus &&
-    new OutboxRelay({ pool: database.pool, bus, logger, source: 'video', onPublished: wake });
+    new OutboxRelay({
+      pool: database.pool,
+      bus,
+      logger,
+      source: 'video',
+      onPublished: wake,
+      onEvent: productAnalytics().track,
+    });
   relay?.start();
   if (!bus) logger.warn("RABBITMQ_URL is not set: purchases won't unlock videos until it is");
 
@@ -61,6 +71,7 @@ async function main() {
       await relay?.stop();
       await bus?.close();
       await database.close();
+      await shutdownObservability();
     },
   });
 }
@@ -70,5 +81,5 @@ main().catch((err: unknown) => {
   const cause =
     err instanceof Error && err.cause instanceof Error ? ` (cause: ${err.cause.message})` : '';
   process.stderr.write(`video failed to start: ${String(err)}${details}${cause}\n`);
-  process.exit(1);
+  void reportFatalError(err).finally(() => process.exit(1));
 });

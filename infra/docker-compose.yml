@@ -104,6 +104,11 @@ services:
       GATEWAY_SECRET: ${GATEWAY_SECRET:?Set GATEWAY_SECRET in .env (see .env.example)}
       # Locally the Admin API is reachable on 127.0.0.1:8001 (read-only in DB-less mode).
       KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      # Tracing (optional): where Kong sends its spans. Kong is in Docker, so a collector on
+      # your machine is http://host.docker.internal:4318 (see docs/observability.md).
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${KONG_OTEL_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${KONG_OTEL_HEADERS:-}
+      DEPLOY_ENV: ${DEPLOY_ENV:-local}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     volumes:

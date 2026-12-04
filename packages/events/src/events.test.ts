@@ -135,7 +135,7 @@ describe('event bus', () => {
     await flush();
     expect(rabbit.sentTo.at(-1)).toEqual({
       queue: 'comms.events.retry',
-      headers: { 'x-attempts': 1 },
+      headers: { 'x-attempts': 1, 'x-last-error': 'Error: handler failed' },
     });
 
     rabbit.deliver(event({ payload: { fail: true } }), MAX_ATTEMPTS - 1);

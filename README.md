@@ -29,25 +29,26 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                          | Status                                                                                                                |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Monorepo tooling              | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                                     |
-| Local infrastructure          | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                                         |
-| Shared packages               | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                                      |
-| **identity** — auth           | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                                      |
-| identity — account            | ✅ Profile, photo, email/phone change, password, notifications                                                        |
-| identity — staff & roles      | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                                   |
-| Kong API gateway              | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                                        |
-| **comms**                     | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                                        |
-| **video**                     | ✅ Vimeo (hidden, domain-locked), free for anyone, premium bought or granted, progress, admin uploads                 |
-| **commerce**                  | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds                   |
-| **consultation** — assessment | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers                    |
-| consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite                          |
-| consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed            |
-| consultation — reports        | ✅ Transcript (Daily, with consent) → Claude Haiku 5.5 draft → Dr. Dieter reviews, completes 12 of 12, publishes; PDF |
-| learning, platform            | ⏳ Planned                                                                                                            |
-| Render staging                | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs                                |
-| Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                                     |
+| Part                          | Status                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Monorepo tooling              | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                                                  |
+| Local infrastructure          | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                                                      |
+| Shared packages               | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `observability`, `testing`                                                  |
+| **identity** — auth           | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                                                   |
+| identity — account            | ✅ Profile, photo, email/phone change, password, notifications                                                                     |
+| identity — staff & roles      | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                                                |
+| Kong API gateway              | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                                                     |
+| **comms**                     | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                                                     |
+| **video**                     | ✅ Vimeo (hidden, domain-locked), free for anyone, premium bought or granted, progress, admin uploads                              |
+| **commerce**                  | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds                                |
+| **consultation** — assessment | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers                                 |
+| consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite                                       |
+| consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed                         |
+| consultation — reports        | ✅ Transcript (Daily, with consent) → Claude Haiku 5.5 draft → Dr. Dieter reviews, completes 12 of 12, publishes; PDF              |
+| learning, platform            | ⏳ Planned                                                                                                                         |
+| Monitoring                    | ✅ Sentry (errors), Grafana Cloud (logs, metrics, traces, uptime, alerts), PostHog: [docs/observability.md](docs/observability.md) |
+| Render staging                | ✅ Live: identity, comms, commerce, consultation, video, Kong; emails via Resend, SMS in logs                                      |
+| Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                                                  |
 
 ---
 
@@ -136,7 +137,7 @@ The main ideas:
 | Service          | Port | Owns                                                                                          |
 | ---------------- | ---- | --------------------------------------------------------------------------------------------- |
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
-| **consultation** | 3002 | The health assessment and profile; later bookings, visits, calls, reports, messages           |
+| **consultation** | 3002 | The health assessment and profile, bookings, visits and calls, reports; later messages        |
 | **commerce**     | 3003 | Products and prices, checkout, payments (Stripe, Paystack), installments, orders, refunds     |
 | **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
@@ -504,6 +505,50 @@ sequenceDiagram
 _Members skip the identity steps and get "You're booked" with the invite. The booking ID travels
 as checkout item `metadata` and comes back in the event's `lines`._
 
+### ✅ The consultation call (visit)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (member)
+  participant CA as consultation
+  participant DR as Dr. Dieter (admin app)
+  participant D as Daily.co
+  participant MQ as RabbitMQ
+  participant CM as comms
+  CA-->>MQ: reminders (a day and an hour before)
+  MQ->>CM: reminder email and SMS
+  B->>CA: POST /v1/bookings/:id/visit/check-in (from 15 min before, with transcript consent)
+  DR->>CA: POST /v1/admin/visits/:id/join, then /admit
+  CA-->>MQ: consultation.visit.admitted.v1 (comms: "Dr. Dieter is ready for you")
+  B->>CA: POST /v1/bookings/:id/visit/join → private room + meeting token
+  B->>D: the call
+  DR->>CA: POST /v1/admin/visits/:id/complete (or /no-show)
+```
+
+_Reschedule (`POST /v1/bookings/:id/reschedule`, up to 2 times) and cancel (`POST /v1/bookings/:id/cancel`, which commerce refunds) close 24 h before the visit. Dr. Dieter can send "running late". `GET /v1/calendar/:token` is a calendar feed._
+
+### ✅ After the call: the report
+
+```mermaid
+sequenceDiagram
+  participant D as Daily.co
+  participant CA as consultation
+  participant AI as Claude Haiku 5.5
+  participant DR as Dr. Dieter (admin app)
+  participant MQ as RabbitMQ
+  participant CM as comms
+  participant B as Browser (member)
+  D->>CA: POST /v1/webhooks/daily (transcript ready, only with consent)
+  CA->>AI: draft the report (in the background, up to 3 tries)
+  DR->>CA: GET /v1/admin/visits/:id/report, then edit and record the call answers (12 of 12)
+  DR->>CA: POST /v1/admin/visits/:id/report/publish
+  CA-->>MQ: consultation.report.published.v1
+  MQ->>CM: "Your report is ready" (no health details)
+  B->>CA: GET /v1/reports/:id, /pdf
+```
+
+_Without consent there is no transcript: Dr. Dieter adds his notes and the draft uses those. Transcripts are deleted 90 days after publishing (`TRANSCRIPT_RETENTION_DAYS`)._
+
 ### ✅ Buy and watch a premium video
 
 ```mermaid
@@ -572,7 +617,7 @@ ryh-api/
 │   ├── comms/               the comms service (email, SMS, in-app notifications)
 │   ├── video/               the video service (free and premium videos)
 │   ├── commerce/            the commerce service (checkout, payments, installments, orders)
-│   ├── consultation/        the consultation service (assessment, profile; bookings next)
+│   ├── consultation/        the consultation service (assessment, bookings, visits, reports)
 │   └── learning/, platform/ planned services (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
@@ -580,15 +625,20 @@ ryh-api/
 │   ├── http/     @ryh/http     Express base app, errors (RFC 9457), validation, CORS, health
 │   ├── auth/     @ryh/auth     ES256 signing (identity only), verification, JWKS, middleware
 │   ├── db/       @ryh/db       Drizzle + pg connection, migrations, error helpers
-│   ├── events/   @ryh/events   RabbitMQ publish/consume, outbox relay, notification categories
+│   ├── events/   @ryh/events   RabbitMQ publish/consume, outbox relay, dead letters, tracing
+│   ├── observability/ @ryh/observability  OpenTelemetry, Sentry, PostHog (docs/observability.md)
 │   └── testing/  @ryh/testing  test keys and a silent logger
 ├── infra/
 │   ├── docker-compose.yml   Postgres, Redis, RabbitMQ, Mailpit, MinIO for local development
+│   ├── grafana/             the Grafana dashboard (import it in Grafana Cloud)
 │   └── postgres/init.sql    one database + one login per service (7)
 ├── docs/
 │   ├── api-reference.md     every endpoint, for the frontend
+│   ├── observability.md     monitoring: accounts, keys, dashboard, alerts, day to day
 │   └── testing-with-curl.md every flow as curl commands (no Postman)
 ├── scripts/e2e/             one end-to-end test script per flow (run-all.sh runs them all)
+├── scripts/otel-sink.mjs    local stand-in for Grafana, Sentry and PostHog (pnpm otel:sink)
+├── scripts/check-images.sh  checks each Dockerfile copies every package its service needs
 ├── .env.example             every variable, with safe local defaults
 └── turbo.json, pnpm-workspace.yaml, tsconfig.base.json, eslint.config.mjs, …
 ```
@@ -706,6 +756,9 @@ pnpm gateway:reload
 | `pnpm --filter @ryh/consultation dev`             | Run consultation with auto-reload (port 3002)           |
 | `pnpm --filter @ryh/consultation test`            | Consultation's tests (needs `infra:up`)                 |
 | `pnpm --filter @ryh/consultation db:migrate`      | Apply consultation's migrations locally                 |
+| `pnpm events:dead list` / `replay` / `discard`    | Dead-letter queues (see `docs/observability.md`)        |
+| `pnpm otel:sink`                                  | Local stand-in for Grafana, Sentry and PostHog          |
+| `pnpm check:images`                               | Each Dockerfile copies every package (after `build`)    |
 
 Build the identity image (from the repo root):
 
@@ -800,6 +853,10 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
    **Environment** tab before merging.
 4. Click **Apply**. Check `https://ryh-gateway.onrender.com/health`.
 
+**Monitoring on staging.** The services start without it. To turn it on, create the Grafana
+Cloud, Sentry and PostHog accounts and add their keys to each service's **Environment** tab:
+[docs/observability.md](docs/observability.md) walks through it.
+
 **The first super admin on staging.** Render's free plan has no shell and the database only
 accepts Render's services, so `staff:create` can't reach it. Instead, set
 `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` on `ryh-identity`. On its next start, while
@@ -819,11 +876,6 @@ there are no staff at all, identity invites that person (the email goes out thro
 2. **Paystack** (test mode) → Settings → API Keys & Webhooks: copy the test secret key into
    `PAYSTACK_SECRET_KEY` and set the webhook URL to
    `https://ryh-gateway.onrender.com/v1/webhooks/paystack`. Set `PAYMENT_PROVIDER_NGN=paystack`.
-
-**video isn't deployed yet.** Until it is, Kong's `VIDEO_URL` defaults to
-`http://video.invalid`, so `/v1/videos` answers `502` on staging. To deploy it: add an
-`ryh-video` web service and a `video` database to `render.yaml` (same shape as identity), then
-set `VIDEO_URL` on `ryh-gateway` to its URL.
 
 If Render gives a service a different URL (because the name was taken), update `JWT_ISSUER`
 and `IDENTITY_URL` in `render.yaml` to match.

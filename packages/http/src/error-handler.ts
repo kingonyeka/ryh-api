@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type { Logger } from '@ryh/logger';
 import { AppError, notFound } from './errors';
+import { currentTraceId } from './request-id';
 
 interface BodyParserError {
   type: string;
@@ -33,7 +34,7 @@ export function notFoundHandler(): RequestHandler {
 
 /**
  * Sends every error as RFC 9457 problem details:
- *   { type, title, status, detail, code, requestId, errors? }
+ *   { type, title, status, detail, code, requestId, traceId?, errors? }
  * Unexpected errors are logged with their stack and shown to the caller as a plain 500,
  * so internals never leak.
  */
@@ -41,6 +42,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
   return (err: unknown, req, res, _next) => {
     const known = normalise(err);
     const status = known?.status ?? 500;
+    const traceId = currentTraceId();
 
     if (known) {
       logger.warn({ requestId: req.id, code: known.code, status }, known.message);
@@ -61,6 +63,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
         detail: known ? known.message : 'Something went wrong. Please try again.',
         code: known?.code ?? 'internal_error',
         requestId: req.id,
+        ...(traceId ? { traceId } : {}),
         ...(known?.extensions ?? {}),
         ...(known?.errors ? { errors: known.errors } : {}),
       });

@@ -76,7 +76,7 @@ profile" email lands in Mailpit with the PDF attached.
   emits `consultation.booking.cancelled.v1` with `refund: true`; commerce refunds the order.
 - **Jobs** (every minute): reminders (day before, hour before); close visits that ran out.
 - **Calendar feed**: `/v1/calendar/<token>.ics`, one secret link per member (only its hash kept).
-- `VIDEO_PROVIDER=daily` + `DAILY_API_KEY` for real calls; `fake` (default) gives a test page.
+- `VIDEO_PROVIDER=daily` + `DAILY_API_KEY` for real calls; `fake` (default) gives a test page (`GET /v1/consultations/dev-room/:name`, only with `fake`).
 
 ## Reports (after the call)
 

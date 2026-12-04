@@ -72,6 +72,23 @@ bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 | `11-videos.sh`                   | Video catalog                                               |
 | `12-gateway.sh`                  | CORS, request IDs, rate limits, body limit, direct calls    |
 | `13-staff.sh`                    | Admin app: staff invite, 2FA, roles, members (local)        |
+| `14-commerce-products.sh`        | Products and prices                                         |
+| `15-commerce-checkout.sh`        | Pay in full, Idempotency-Key, declines, resume              |
+| `16-commerce-installments.sh`    | 3 payments, receipts for each                               |
+| `17-commerce-orders.sh`          | My orders, cancel unpaid                                    |
+| `18-commerce-admin.sh`           | Admin orders, refunds (local)                               |
+| `19-assessment-guest.sh`         | Assessment without an account                               |
+| `20-assessment-member.sh`        | Assessment signed in                                        |
+| `21-assessment-doctor.sh`        | Dr. Dieter's call answers, full profile (local)             |
+| `22-booking-availability.sh`     | Visit types and Dr. Dieter's times                          |
+| `23-booking-guest.sh`            | Guest books and pays, account by link                       |
+| `24-booking-member.sh`           | Member books and pays                                       |
+| `25-booking-schedule.sh`         | Staff hours and time off (local)                            |
+| `26-commerce-pricing-credits.sh` | Prices by country, plans, consultation credit               |
+| `27-visits.sh`                   | Waiting room, reschedule, cancel, calendar                  |
+| `28-reports.sh`                  | Call → AI draft → publish → PDF (local)                     |
+| `29-videos.sh`                   | Free and premium videos, progress (local)                   |
+| `30-observability.sh`            | Monitoring: traces, logs, metrics, errors, analytics        |
 
 They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
 codes and links from Mailpit by themselves, print every request as a curl command, and put the
@@ -271,7 +288,43 @@ curl "$API/v1/videos" -H "Authorization: Bearer $TOKEN"       # with owned / loc
 curl "$API/v1/videos/metabolic-masterclass"
 ```
 
-The catalog is empty until videos are added (staff upload comes later).
+Signed in, a member also has:
+
+```bash
+curl "$API/v1/videos/library" -H "Authorization: Bearer $TOKEN"               # My videos
+curl "$API/v1/videos/continue-watching" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$API/v1/videos/VIDEO_ID/playback" -H "Authorization: Bearer $TOKEN"   # → player URL (free videos: no token needed)
+curl -X PUT "$API/v1/videos/VIDEO_ID/progress" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"positionSeconds":120}'
+```
+
+Staff add videos with `POST /v1/admin/videos`, then `/upload` (from the admin app) or `/link` (a
+Vimeo link), then `/publish`. All the admin routes are in
+[`api-reference.md`](api-reference.md); `29-videos.sh` runs the whole flow.
+
+### The call (visits)
+
+```bash
+curl "$API/v1/bookings/BOOKING_ID/visit" -H "Authorization: Bearer $TOKEN"     # rules, times, state
+curl -X POST "$API/v1/bookings/BOOKING_ID/visit/check-in" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"transcriptConsent":true}'          # from 15 min before
+curl -X POST "$API/v1/bookings/BOOKING_ID/visit/join" -H "Authorization: Bearer $TOKEN"  # after Dr. Dieter admits
+curl -X POST "$API/v1/bookings/BOOKING_ID/reschedule" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"startsAt":"…"}'                    # up to 2 times, 24 h before
+curl -X POST "$API/v1/bookings/BOOKING_ID/cancel" -H "Authorization: Bearer $TOKEN"     # 24 h before; refunded
+```
+
+`27-visits.sh` covers Dr. Dieter's side too.
+
+### Reports
+
+```bash
+curl "$API/v1/reports" -H "Authorization: Bearer $TOKEN"
+curl "$API/v1/reports/REPORT_ID" -H "Authorization: Bearer $TOKEN"
+curl "$API/v1/reports/REPORT_ID/pdf" -H "Authorization: Bearer $TOKEN" -o report.pdf
+```
+
+Dr. Dieter's side (draft, call answers, publish) is in `28-reports.sh`.
 
 ### Admin app (staff)
 
