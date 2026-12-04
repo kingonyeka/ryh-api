@@ -67,6 +67,7 @@ async function main() {
 
 main().catch((err: unknown) => {
   const details = err instanceof AggregateError ? ` (${err.errors.map(String).join('; ')})` : '';
-  process.stderr.write(`video failed to start: ${String(err)}${details}\n`);
+  const cause = err instanceof Error && err.cause ? ` (cause: ${String(err.cause)})` : '';
+  process.stderr.write(`video failed to start: ${String(err)}${details}${cause}\n`);
   process.exit(1);
 });
