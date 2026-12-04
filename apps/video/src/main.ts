@@ -1,31 +1,72 @@
-import { runMigrations } from '@ryh/db';
+import { ensureDatabaseExists, runMigrations } from '@ryh/db';
+import { connectEventBus, createWaker, OutboxRelay } from '@ryh/events';
 import { startServer } from '@ryh/http';
-import { createApp } from './app';
+import { createApp, createServices } from './app';
 import { loadVideoConfig } from './config';
 import { createContainer } from './container';
 import { MIGRATIONS_FOLDER } from './migrations-folder';
+import { ConsumedEvents } from './shared/events';
 
 async function main() {
   const config = loadVideoConfig();
-  const { logger, database, verifier, settings } = createContainer(config);
+  const container = createContainer(config);
+  const { logger, database } = container;
 
+  if (config.CREATE_DATABASE_IF_MISSING && config.VIDEO_DATABASE_NAME) {
+    await ensureDatabaseExists({
+      adminUrl: config.VIDEO_DATABASE_URL,
+      name: config.VIDEO_DATABASE_NAME,
+      ssl: config.VIDEO_DATABASE_SSL,
+      logger,
+    });
+  }
   if (config.MIGRATE_ON_START) {
     // Only for a single instance (Render's free plan has no pre-deploy step).
     await runMigrations(database, { migrationsFolder: MIGRATIONS_FOLDER });
     logger.info('Migrations applied');
   }
 
-  const app = createApp({ logger, database, verifier, settings });
+  // Events out (outbox → RabbitMQ).
+  const bus = config.RABBITMQ_URL
+    ? await connectEventBus({ url: config.RABBITMQ_URL, logger })
+    : undefined;
+  const wake = createWaker(config.WAKE_URLS, logger);
+  const relay =
+    bus &&
+    new OutboxRelay({ pool: database.pool, bus, logger, source: 'video', onPublished: wake });
+  relay?.start();
+  if (!bus) logger.warn("RABBITMQ_URL is not set: purchases won't unlock videos until it is");
 
+  const services = createServices(container);
+  services.jobs.start();
+
+  // Events in: purchases and refunds (commerce), guests' new accounts (identity).
+  if (bus) {
+    await bus.subscribe({
+      queue: 'video.events',
+      eventTypes: Object.values(ConsumedEvents),
+      handler: async (event) => {
+        await services.entitlements.handle(event);
+      },
+    });
+  }
+
+  const app = createApp(container, services);
   startServer({
     app,
     port: config.PORT,
     logger,
-    onShutdown: () => database.close(),
+    onShutdown: async () => {
+      await services.jobs.stop();
+      await relay?.stop();
+      await bus?.close();
+      await database.close();
+    },
   });
 }
 
 main().catch((err: unknown) => {
-  process.stderr.write(`video failed to start: ${String(err)}\n`);
+  const details = err instanceof AggregateError ? ` (${err.errors.map(String).join('; ')})` : '';
+  process.stderr.write(`video failed to start: ${String(err)}${details}\n`);
   process.exit(1);
 });

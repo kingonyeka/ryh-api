@@ -3,6 +3,7 @@ import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
 import { commerceNotifications, formatMoney } from './catalog/commerce';
 import { profileEmail, reportPublished } from './catalog/consultation';
+import { videoAccessGranted } from './catalog/video';
 import {
   bookingCancelled,
   bookingRescheduled,
@@ -252,6 +253,28 @@ describe('catalog', () => {
     expect(reportPublished.recipient({ ...report, fullName: null }, undefined)?.email).toBe(
       'tolu@ryh.test',
     );
+    const video = {
+      userId: 'u1',
+      videoId: 'v1',
+      slug: 'metabolism-masterclass',
+      title: 'Metabolism Masterclass',
+      source: 'purchase' as const,
+    };
+    const bought = videoAccessGranted.render(video, member, ctx);
+    expect(bought.email?.subject).toBe('Your video is ready: Metabolism Masterclass');
+    expect(bought.email?.text).toContain('https://app.test/videos/metabolism-masterclass');
+    expect(bought.email?.text).toContain('thanks for your purchase');
+    expect(
+      videoAccessGranted.render({ ...video, source: 'grant' }, member, ctx).email?.text,
+    ).toContain('the care team has added');
+    expect(videoAccessGranted.recipient(video, undefined)).toBeUndefined();
+    expect(
+      videoAccessGranted.recipient(video, {
+        userId: 'u1',
+        email: 'a@b.test',
+        fullName: 'Tolu A',
+      } as never)?.email,
+    ).toBe('a@b.test');
     expect(
       bookingCancelled.render(
         { ...booking, reason: 'member_cancelled', refund: false },

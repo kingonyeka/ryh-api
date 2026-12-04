@@ -279,6 +279,9 @@ importers:
       '@ryh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ryh/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@ryh/http':
         specifier: workspace:*
         version: link:../../packages/http

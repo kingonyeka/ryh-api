@@ -3,6 +3,7 @@ import { commerceNotifications } from './commerce';
 import { consultationNotifications } from './consultation';
 import { identityNotifications } from './identity';
 import { staffNotifications } from './staff';
+import { videoNotifications } from './video';
 import type { NotificationDefinition } from './types';
 
 /**
@@ -16,6 +17,7 @@ export function buildCatalog(
     ...commerceNotifications,
     ...consultationNotifications,
     ...bookingNotifications,
+    ...videoNotifications,
   ],
 ): Map<string, NotificationDefinition> {
   const catalog = new Map<string, NotificationDefinition>();

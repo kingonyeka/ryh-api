@@ -39,7 +39,7 @@ The client web app and the admin web app are separate frontends that only ever t
 | identity — staff & roles      | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                                   |
 | Kong API gateway              | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                                        |
 | **comms**                     | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                                        |
-| **video**                     | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                                                  |
+| **video**                     | ✅ Vimeo (hidden, domain-locked), free for anyone, premium bought or granted, progress, admin uploads                 |
 | **commerce**                  | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds                   |
 | **consultation** — assessment | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers                    |
 | consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite                          |
@@ -285,6 +285,8 @@ Consultation's events:
 | `consultation.visit.completed.v1`                    | Call ended                                  | reports (next part)                         |
 | `consultation.visit.no_show.v1` / `missed.v1`        | Never came / call didn't happen             | comms: "We missed you" / "We're sorry"      |
 | `consultation.report.published.v1`                   | Report published                            | comms: "Your report is ready" (no contents) |
+| `video.access.granted.v1`                            | A premium video bought or given             | comms: "Your video is ready"                |
+| `video.completed.v1`                                 | Watched 90%                                 | (learning, certificates later)              |
 
 Identity's guest events: `identity.guest.provisioned.v1` (account made from a guest order, with
 the sign-in link: commerce, consultation and comms react) and
@@ -502,7 +504,7 @@ sequenceDiagram
 _Members skip the identity steps and get "You're booked" with the invite. The booking ID travels
 as checkout item `metadata` and comes back in the event's `lines`._
 
-### ⏳ Buy and watch a premium video
+### ✅ Buy and watch a premium video
 
 ```mermaid
 sequenceDiagram
@@ -510,21 +512,21 @@ sequenceDiagram
   participant V as video
   participant CO as commerce
   participant MQ as RabbitMQ
-  participant P as Video provider
+  participant P as Vimeo
   B->>V: GET /v1/videos (free / owned / locked per video)
   B->>CO: POST /v1/checkout {productId}
   Note over CO: payment provider confirms (webhook)
   CO-->>MQ: commerce.order.confirmed.v1 {lines: [{kind: "video", refId}]}
   MQ->>V: grant access (video_entitlements, idempotent)
   V-->>MQ: video.access.granted.v1 (comms: "Your video is ready")
-  B->>V: POST /v1/videos/:id/playback
-  V->>P: signed, short-lived playback token
-  V-->>B: playback URL
+  B->>V: POST /v1/videos/:id/playback (owner?)
+  V-->>B: Vimeo player URL
+  B->>P: plays (only on our domains)
   B->>V: PUT /v1/videos/:id/progress (every ~15 s)
 ```
 
-A refund (`commerce.order.refunded.v1`) revokes access. The video provider (Mux or Cloudflare
-Stream) will be confirmed before playback is built. Details: [`apps/video/README.md`](apps/video/README.md).
+A refund (`commerce.order.refunded.v1`) revokes access. Videos are hidden on vimeo.com and
+embeddable only on our domains. Details: [`apps/video/README.md`](apps/video/README.md).
 
 ### ✅ Staff (admin app) access
 

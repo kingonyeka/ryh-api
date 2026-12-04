@@ -125,7 +125,7 @@ services:
         sync: false
       # Wake the services that read its events (free services sleep when idle).
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live,https://ryh-commerce.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-commerce.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live
 
   # ── consultation: the health assessment and Metabolic-Weight Profile (PDF, email) ──────────
   - type: web
@@ -203,6 +203,73 @@ services:
       - key: CORS_VIA_GATEWAY
         value: 'true'
 
+  # ── video: free and premium videos on Vimeo, access from purchases, watch progress ─────────
+  - type: web
+    name: ryh-video
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/video/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/video/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+      ignoredPaths:
+        - '**/*.md'
+        - '**/*.test.ts'
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: LOG_LEVEL
+        value: info
+      # Its own "video" database in the shared Postgres (like comms).
+      - key: VIDEO_DATABASE_URL
+        fromDatabase:
+          name: ryh-postgres
+          property: connectionString
+      - key: VIDEO_DATABASE_NAME
+        value: video
+      - key: CREATE_DATABASE_IF_MISSING
+        value: 'true'
+      - key: MIGRATE_ON_START
+        value: 'true'
+      - key: VIDEO_DATABASE_SSL
+        value: 'false'
+      - key: RABBITMQ_URL
+        sync: false
+      - key: WAKE_URLS
+        value: https://ryh-comms.onrender.com/health/live
+      - key: JWT_ISSUER
+        value: https://ryh-identity.onrender.com
+      - key: JWT_AUDIENCE
+        value: ryh-api
+      - key: IDENTITY_JWKS_URL
+        value: https://ryh-identity.onrender.com/.well-known/jwks.json
+      - key: PUBLIC_API_URL
+        value: https://ryh-gateway.onrender.com
+      # The test player until VIMEO_ACCESS_TOKEN is added (then VIDEO_PROVIDER=vimeo).
+      - key: VIDEO_PROVIDER
+        value: fake
+      - key: ALLOW_FAKE_VIDEO
+        value: 'true'
+      - key: VIMEO_ACCESS_TOKEN
+        sync: false
+      # The app's hostnames: the only sites the Vimeo player will play on.
+      - key: VIMEO_EMBED_DOMAINS
+        value: ryh-client.onrender.com
+      - fromGroup: ryh-shared
+      - key: CORS_VIA_GATEWAY
+        value: 'true'
+
   # ── commerce: products, checkout, payments, installments, orders, refunds ──────────────────
   - type: web
     name: ryh-commerce
@@ -248,7 +315,7 @@ services:
         sync: false
       # Identity (guest accounts), consultation (bookings) and comms read its events.
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live,https://ryh-identity.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-identity.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live
       - key: JWT_ISSUER
         value: https://ryh-identity.onrender.com
       - key: JWT_AUDIENCE
@@ -381,6 +448,8 @@ services:
         value: https://ryh-commerce.onrender.com
       - key: CONSULTATION_URL
         value: https://ryh-consultation.onrender.com
+      - key: VIDEO_URL
+        value: https://ryh-video.onrender.com
       - fromGroup: ryh-shared
       # Fit Kong into the free instance's 512 MB.
       - key: KONG_NGINX_WORKER_PROCESSES

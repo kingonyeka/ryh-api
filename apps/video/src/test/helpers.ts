@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createDatabase, runMigrations } from '@ryh/db';
 import type { Logger } from '@ryh/logger';
 import { createTestAuth, silentLogger } from '@ryh/testing';
-import { createApp, type AppSettings } from '../app';
+import { createApp, createServices, type AppSettings } from '../app';
+import { FakeProvider } from '../modules/vimeo/vimeo';
 import { schema, videos, type Video } from '../db/schema';
 
 export const TEST_DATABASE_URL =
@@ -22,16 +24,23 @@ export function createTestContext(
     logger,
     applicationName: 'video-test',
   });
-  const app = createApp({
+  const provider = new FakeProvider('http://localhost:8000');
+  const deps = {
     logger,
     database,
     verifier: auth.verifier,
     settings: { ...testSettings, ...overrides.settings },
-  });
+    provider,
+  };
+  const services = createServices(deps);
+  const app = createApp(deps, services);
   /** An access token for a member, as identity would issue it. */
   const tokenFor = (userId: string) =>
     auth.signer.sign({ id: userId, type: 'client', permissions: [] }).token;
-  return { app, auth, database, db: database.db, logger, tokenFor };
+  /** A staff token with these permissions. */
+  const staffToken = (permissions: string[], id = randomUUID()) =>
+    auth.signer.sign({ id, type: 'staff', permissions }).token;
+  return { app, auth, database, db: database.db, logger, tokenFor, staffToken, services, provider };
 }
 
 export const migrate = (database: Parameters<typeof runMigrations>[0]) =>
