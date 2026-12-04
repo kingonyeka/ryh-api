@@ -8,6 +8,7 @@ import {
   bookings,
   calendarFeeds,
   clinicians,
+  reports,
   type Booking,
   type ConsultationSchema,
 } from '../../db/schema';
@@ -136,7 +137,11 @@ export class VisitService {
   }
 
   /** "I'm here": into the waiting room (from 15 minutes before until the end). */
-  async checkIn(id: string, access: BookingAccess) {
+  async checkIn(
+    id: string,
+    access: BookingAccess,
+    input: { transcriptConsent?: boolean | undefined } = {},
+  ) {
     const row = await this.confirmed(id, access);
     if (row.visitState === 'scheduled') {
       if (!this.bookings.policy(row).canCheckIn) {
@@ -152,7 +157,11 @@ export class VisitService {
       }
       await this.db
         .update(bookings)
-        .set({ visitState: 'waiting', checkedInAt: new Date() })
+        .set({
+          visitState: 'waiting',
+          checkedInAt: new Date(),
+          transcriptConsent: input.transcriptConsent ?? null,
+        })
         .where(and(eq(bookings.id, id), eq(bookings.visitState, 'scheduled')));
     } else if (!['waiting', 'admitted', 'in_progress'].includes(row.visitState ?? '')) {
       throw conflict('This visit has ended', 'visit_over');
@@ -359,6 +368,7 @@ export class VisitService {
         memberTimeZone: row.timeZone,
         assessmentId: row.assessmentId,
         checkedInAt: row.checkedInAt,
+        transcriptConsent: row.transcriptConsent,
         waitingMinutes:
           row.visitState === 'waiting' && row.checkedInAt
             ? Math.floor((Date.now() - row.checkedInAt.getTime()) / MINUTE)
@@ -382,7 +392,8 @@ export class VisitService {
     }
     const join = await this.tokenFor(row, { owner: true, name: staff.name, id: staff.staffId });
     if (!row.clinicianJoinedAt) await this.update(row.id, { clinicianJoinedAt: new Date() });
-    return join;
+    // Dr. Dieter's app starts Daily's transcription only when the member said yes.
+    return { ...join, transcriptConsent: row.transcriptConsent };
   }
 
   /** Lets the member in from the waiting room ("Dr. Dieter is ready for you"). */
@@ -455,6 +466,13 @@ export class VisitService {
         .where(and(eq(bookings.id, row.id), eq(bookings.visitState, row.visitState!)))
         .returning();
       if (!done) return undefined;
+      // The report waits for the transcript (or Dr. Dieter's notes).
+      if (state === 'completed') {
+        await tx
+          .insert(reports)
+          .values({ bookingId: done.id, userId: done.userId, assessmentId: done.assessmentId })
+          .onConflictDoNothing();
+      }
       const type =
         state === 'completed'
           ? ConsultationEvents.visitCompleted
@@ -474,6 +492,7 @@ export class VisitService {
       userId: row.userId,
       visitDetail: {
         checkedInAt: row.checkedInAt,
+        transcriptConsent: row.transcriptConsent,
         admittedAt: row.admittedAt,
         clinicianJoinedAt: row.clinicianJoinedAt,
         endedAt: row.endedAt,

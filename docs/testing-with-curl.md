@@ -417,6 +417,16 @@ curl "$API/v1/admin/visits" -H "Authorization: Bearer $STAFF_TOKEN"
 curl -X POST "$API/v1/admin/visits/$B/admit" -H "Authorization: Bearer $STAFF_TOKEN"
 ```
 
+After the call (staff token), the report:
+
+```bash
+curl -X PUT "$API/v1/admin/visits/$B/transcript" -H "Authorization: Bearer $STAFF_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"text":"Dr. Dieter: How are you sleeping?\nTolu: About six hours."}'
+curl "$API/v1/admin/visits/$B/report" -H "Authorization: Bearer $STAFF_TOKEN"   # poll: draft_ready
+curl -X POST "$API/v1/admin/visits/$B/report/publish" -H "Authorization: Bearer $STAFF_TOKEN"
+curl "$API/v1/reports" -H "Authorization: Bearer $TOKEN"                         # the member
+```
+
 Dr. Dieter's hours (staff): `GET` / `PUT $API/v1/admin/schedule`, time off with
 `POST $API/v1/admin/schedule/time-off '{"startsAt":"…","endsAt":"…","reason":"…"}'`.
 

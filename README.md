@@ -29,25 +29,25 @@ The client web app and the admin web app are separate frontends that only ever t
 
 ## Status
 
-| Part                          | Status                                                                                                     |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Monorepo tooling              | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                          |
-| Local infrastructure          | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                              |
-| Shared packages               | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                           |
-| **identity** — auth           | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                           |
-| identity — account            | ✅ Profile, photo, email/phone change, password, notifications                                             |
-| identity — staff & roles      | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                        |
-| Kong API gateway              | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                             |
-| **comms**                     | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                             |
-| **video**                     | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                                       |
-| **commerce**                  | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds        |
-| **consultation** — assessment | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers         |
-| consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite               |
-| consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed |
-| consultation — reports        | ⏳ Next: reports and AI notes (Claude Haiku 5.5)                                                           |
-| learning, platform            | ⏳ Planned                                                                                                 |
-| Render staging                | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs                     |
-| Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                          |
+| Part                          | Status                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Monorepo tooling              | ✅ pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Jest                                                     |
+| Local infrastructure          | ✅ Postgres 17, Redis 8, RabbitMQ 4, Mailpit, MinIO (Compose)                                                         |
+| Shared packages               | ✅ `config`, `logger`, `http`, `auth`, `db`, `events`, `testing`                                                      |
+| **identity** — auth           | ✅ Sign-up, log-in, sign-in link, forgot password, Google, Apple                                                      |
+| identity — account            | ✅ Profile, photo, email/phone change, password, notifications                                                        |
+| identity — staff & roles      | ✅ Staff log-in with 2FA, invites, roles, permissions, member admin                                                   |
+| Kong API gateway              | ✅ Local (`http://localhost:8000`): routing, CORS, rate limits                                                        |
+| **comms**                     | ✅ Email, SMS, in-app inbox, preferences, quiet hours, retries                                                        |
+| **video**                     | 🟡 Scaffolded: catalog endpoints; playback, purchases, progress next                                                  |
+| **commerce**                  | ✅ Products, checkout, Stripe Embedded (USD), Paystack by country, 3 × $549 plans, credits, refunds                   |
+| **consultation** — assessment | ✅ Health assessment (guests and members), profile, scoring, PDF, email, Dr. Dieter's call answers                    |
+| consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite                          |
+| consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed            |
+| consultation — reports        | ✅ Transcript (Daily, with consent) → Claude Haiku 5.5 draft → Dr. Dieter reviews, completes 12 of 12, publishes; PDF |
+| learning, platform            | ⏳ Planned                                                                                                            |
+| Render staging                | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs                                |
+| Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                                     |
 
 ---
 
@@ -269,21 +269,22 @@ Commerce's events (payload: the order with its `lines`, each `{ kind, refId, met
 
 Consultation's events:
 
-| Event                                                | Sent when                                   | Who reacts                             |
-| ---------------------------------------------------- | ------------------------------------------- | -------------------------------------- |
-| `consultation.assessment.submitted.v1`               | The online half was submitted (preliminary) | (dashboard, analytics)                 |
-| `consultation.assessment.completed.v1`               | Dr. Dieter completed it after the call      | (reports)                              |
-| `consultation.profile.email_requested.v1`            | "Email my profile"                          | comms: the profile email + PDF         |
-| `consultation.booking.confirmed.v1`                  | Paid: the booking is confirmed              | comms: "You're booked" + ICS           |
-| `consultation.booking.cancelled.v1`                  | Order cancelled or refunded                 | comms: "Booking cancelled"             |
-| `consultation.booking.conflict.v1`                   | Paid after the hold ran out, time taken     | comms: "Find you a new time"           |
-| `consultation.booking.rescheduled.v1`                | Moved (member or staff)                     | comms: "New time" + ICS                |
-| `consultation.booking.cancelled.v1` (`refund: true`) | Cancelled 24 h+ ahead, or staff refund      | commerce: refund the order             |
-| `consultation.visit.reminder.v1`                     | Day before / hour before                    | comms: email + in-app                  |
-| `consultation.visit.running_late.v1`                 | Dr. Dieter is running late                  | comms: text, in-app, email             |
-| `consultation.visit.admitted.v1`                     | Let in from the waiting room                | comms: text + in-app                   |
-| `consultation.visit.completed.v1`                    | Call ended                                  | reports (next part)                    |
-| `consultation.visit.no_show.v1` / `missed.v1`        | Never came / call didn't happen             | comms: "We missed you" / "We're sorry" |
+| Event                                                | Sent when                                   | Who reacts                                  |
+| ---------------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
+| `consultation.assessment.submitted.v1`               | The online half was submitted (preliminary) | (dashboard, analytics)                      |
+| `consultation.assessment.completed.v1`               | Dr. Dieter completed it after the call      | (reports)                                   |
+| `consultation.profile.email_requested.v1`            | "Email my profile"                          | comms: the profile email + PDF              |
+| `consultation.booking.confirmed.v1`                  | Paid: the booking is confirmed              | comms: "You're booked" + ICS                |
+| `consultation.booking.cancelled.v1`                  | Order cancelled or refunded                 | comms: "Booking cancelled"                  |
+| `consultation.booking.conflict.v1`                   | Paid after the hold ran out, time taken     | comms: "Find you a new time"                |
+| `consultation.booking.rescheduled.v1`                | Moved (member or staff)                     | comms: "New time" + ICS                     |
+| `consultation.booking.cancelled.v1` (`refund: true`) | Cancelled 24 h+ ahead, or staff refund      | commerce: refund the order                  |
+| `consultation.visit.reminder.v1`                     | Day before / hour before                    | comms: email + in-app                       |
+| `consultation.visit.running_late.v1`                 | Dr. Dieter is running late                  | comms: text, in-app, email                  |
+| `consultation.visit.admitted.v1`                     | Let in from the waiting room                | comms: text + in-app                        |
+| `consultation.visit.completed.v1`                    | Call ended                                  | reports (next part)                         |
+| `consultation.visit.no_show.v1` / `missed.v1`        | Never came / call didn't happen             | comms: "We missed you" / "We're sorry"      |
+| `consultation.report.published.v1`                   | Report published                            | comms: "Your report is ready" (no contents) |
 
 Identity's guest events: `identity.guest.provisioned.v1` (account made from a guest order, with
 the sign-in link: commerce, consultation and comms react) and

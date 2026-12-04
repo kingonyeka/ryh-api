@@ -5,6 +5,11 @@ import type { AppSettings } from './app';
 import type { ConsultationConfig } from './config';
 import { schema, type ConsultationSchema } from './db/schema';
 import { DailyRooms, FakeRooms, type VideoRooms } from './modules/visits/video';
+import {
+  AnthropicNoteWriter,
+  FakeNoteWriter,
+  type NoteWriter,
+} from './modules/reports/note-writer';
 
 export interface Container {
   config: ConsultationConfig;
@@ -13,6 +18,7 @@ export interface Container {
   verifier: TokenVerifier;
   settings: AppSettings;
   video: VideoRooms;
+  writer: NoteWriter;
 }
 
 /** CONSULTATION_DATABASE_URL, pointed at CONSULTATION_DATABASE_NAME when that is set. */
@@ -53,10 +59,16 @@ export function createContainer(config: ConsultationConfig): Container {
       checkInMinutes: config.VISIT_CHECK_IN_MINUTES,
     },
     publicApiUrl: config.PUBLIC_API_URL,
+    transcriptRetentionDays: config.TRANSCRIPT_RETENTION_DAYS,
+    dailyWebhookSecret: config.DAILY_WEBHOOK_SECRET,
   };
   const video: VideoRooms =
     config.VIDEO_PROVIDER === 'daily'
       ? new DailyRooms(config.DAILY_API_KEY!)
       : new FakeRooms(config.PUBLIC_API_URL);
-  return { config, logger, database, verifier, settings, video };
+  const writer: NoteWriter =
+    config.AI_PROVIDER === 'anthropic'
+      ? new AnthropicNoteWriter(config.ANTHROPIC_API_KEY!, config.AI_MODEL)
+      : new FakeNoteWriter();
+  return { config, logger, database, verifier, settings, video, writer };
 }

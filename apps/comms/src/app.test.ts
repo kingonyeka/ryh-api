@@ -2,7 +2,7 @@ import request from 'supertest';
 import { buildCatalog } from './catalog';
 import { identityNotifications } from './catalog/identity';
 import { commerceNotifications, formatMoney } from './catalog/commerce';
-import { profileEmail } from './catalog/consultation';
+import { profileEmail, reportPublished } from './catalog/consultation';
 import {
   bookingCancelled,
   bookingRescheduled,
@@ -235,6 +235,23 @@ describe('catalog', () => {
     expect(visitAdmitted.render(booking, member, ctx).sms).toContain('ready for you');
     expect(visitNoShow.render(booking, member, ctx).email?.subject).toBe('We missed you today');
     expect(visitMissed.render(booking, member, ctx).email?.text).toContain("that's on us");
+    const report = {
+      reportId: 'r1',
+      bookingId: 'b1',
+      userId: 'u1',
+      email: 'tolu@ryh.test',
+      fullName: 'Tolu A',
+      visitName: 'Fit Consultation',
+    };
+    const ready = reportPublished.render(report, member, ctx);
+    expect(ready.email?.subject).toBe('Your consultation report is ready');
+    expect(ready.email?.text).toContain('https://app.test/reports/r1');
+    expect(
+      reportPublished.recipient({ ...report, userId: null, email: null }, undefined),
+    ).toBeUndefined();
+    expect(reportPublished.recipient({ ...report, fullName: null }, undefined)?.email).toBe(
+      'tolu@ryh.test',
+    );
     expect(
       bookingCancelled.render(
         { ...booking, reason: 'member_cancelled', refund: false },

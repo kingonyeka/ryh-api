@@ -30,6 +30,8 @@ export const ConsultationEvents = {
   visitCompleted: 'consultation.visit.completed.v1',
   visitNoShow: 'consultation.visit.no_show.v1',
   visitMissed: 'consultation.visit.missed.v1',
+  /** Dr. Dieter published the report (comms: "Your report is ready", never its contents). */
+  reportPublished: 'consultation.report.published.v1',
 } as const;
 
 export type ConsultationEventType = (typeof ConsultationEvents)[keyof typeof ConsultationEvents];

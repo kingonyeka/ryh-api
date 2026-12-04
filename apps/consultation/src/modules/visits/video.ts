@@ -33,6 +33,34 @@ export interface VideoRooms {
   createToken(request: TokenRequest): Promise<string>;
   /** After a reschedule or cancel (best effort: rooms expire anyway). */
   deleteRoom(name: string): Promise<void>;
+  /** A finished transcript's text (WebVTT), by the provider's transcript ID. */
+  transcriptText(transcriptId: string): Promise<string>;
+}
+
+/**
+ * WebVTT → "Speaker: words" lines (no timings), joining a speaker's lines in a row. Smaller and
+ * easier for the AI to read.
+ */
+export function vttToText(vtt: string): string {
+  const out: { speaker: string; text: string }[] = [];
+  for (const block of vtt.replace(/\r/g, '').split(/\n{2,}/)) {
+    const lines = block
+      .split('\n')
+      .filter((l) => l.trim() && !/^WEBVTT/.test(l) && !/^NOTE/.test(l));
+    const text = lines.filter((l) => !/-->/.test(l) && !/^\d+$/.test(l.trim()));
+    if (!text.length || !lines.some((l) => /-->/.test(l))) continue;
+    for (const line of text) {
+      const voice = /^<v(?:\.[^ >]*)? ([^>]+)>(.*?)(?:<\/v>)?$/.exec(line.trim());
+      const named = /^([^:]{1,40}):\s+(.*)$/.exec(line.trim());
+      const speaker = voice?.[1] ?? named?.[1] ?? '';
+      const words = (voice?.[2] ?? named?.[2] ?? line).replace(/<[^>]+>/g, '').trim();
+      if (!words) continue;
+      const last = out[out.length - 1];
+      if (last && last.speaker === speaker) last.text += ` ${words}`;
+      else out.push({ speaker, text: words });
+    }
+  }
+  return out.map((l) => (l.speaker ? `${l.speaker}: ${l.text}` : l.text)).join('\n');
 }
 
 const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
@@ -135,6 +163,24 @@ export class DailyRooms implements VideoRooms {
       // Gone already, or Daily is down: the room expires on its own.
     }
   }
+
+  /** Asks Daily for a short-lived download link, then downloads the WebVTT file. */
+  async transcriptText(transcriptId: string): Promise<string> {
+    const access = await this.call<{ link?: string; download_link?: string }>(
+      'GET',
+      `/transcript/${encodeURIComponent(transcriptId)}/access-link`,
+    );
+    const link = access.link ?? access.download_link;
+    if (!link) throw new VideoProviderError('Daily returned no transcript link');
+    let res: Response;
+    try {
+      res = await this.fetchFn(link, { signal: AbortSignal.timeout(30_000) });
+    } catch (err) {
+      throw new VideoProviderError(`Transcript download failed: ${String(err)}`);
+    }
+    if (!res.ok) throw new VideoProviderError(`Transcript download ${res.status}`);
+    return vttToText(await res.text());
+  }
 }
 
 /** Local and tests: no video, just a page that says which room you'd be in. */
@@ -163,5 +209,15 @@ export class FakeRooms implements VideoRooms {
   deleteRoom(name: string): Promise<void> {
     this.rooms.delete(name);
     return Promise.resolve();
+  }
+
+  /** Tests: what `transcriptText` returns, by transcript ID. */
+  readonly transcripts = new Map<string, string>();
+
+  transcriptText(transcriptId: string): Promise<string> {
+    const text = this.transcripts.get(transcriptId);
+    return text === undefined
+      ? Promise.reject(new VideoProviderError('No such transcript'))
+      : Promise.resolve(vttToText(text));
   }
 }
