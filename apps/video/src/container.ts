@@ -1,5 +1,5 @@
 import { createTokenVerifier, remoteJwks, type TokenVerifier } from '@ryh/auth';
-import { createDatabase, type Database } from '@ryh/db';
+import { createDatabase, withDatabaseName, type Database } from '@ryh/db';
 import { createLogger, type Logger } from '@ryh/logger';
 import type { AppSettings } from './app';
 import type { VideoConfig } from './config';
@@ -15,12 +15,18 @@ export interface Container {
   provider: VideoProvider;
 }
 
+/** VIDEO_DATABASE_URL, pointed at VIDEO_DATABASE_NAME when that is set. */
+export const videoDatabaseUrl = (config: VideoConfig) =>
+  config.VIDEO_DATABASE_NAME
+    ? withDatabaseName(config.VIDEO_DATABASE_URL, config.VIDEO_DATABASE_NAME)
+    : config.VIDEO_DATABASE_URL;
+
 /** Creates every long-lived object once, at startup, and wires them together. */
 export function createContainer(config: VideoConfig): Container {
   const logger = createLogger({ service: 'video', level: config.LOG_LEVEL });
 
   const database = createDatabase({
-    url: config.VIDEO_DATABASE_URL,
+    url: videoDatabaseUrl(config),
     ssl: config.VIDEO_DATABASE_SSL,
     schema,
     logger,
