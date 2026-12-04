@@ -180,6 +180,15 @@ services:
         value: https://ryh-identity.onrender.com/.well-known/jwks.json
       - key: APP_URL
         value: https://ryh-client.onrender.com
+      - key: PUBLIC_API_URL
+        value: https://ryh-gateway.onrender.com
+      # Video calls: the test room until DAILY_API_KEY is added (then VIDEO_PROVIDER=daily).
+      - key: VIDEO_PROVIDER
+        value: fake
+      - key: ALLOW_FAKE_VIDEO
+        value: 'true'
+      - key: DAILY_API_KEY
+        sync: false
       - fromGroup: ryh-shared
       - key: CORS_VIA_GATEWAY
         value: 'true'

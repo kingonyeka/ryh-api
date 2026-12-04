@@ -4,6 +4,7 @@ import { createLogger, type Logger } from '@ryh/logger';
 import type { AppSettings } from './app';
 import type { ConsultationConfig } from './config';
 import { schema, type ConsultationSchema } from './db/schema';
+import { DailyRooms, FakeRooms, type VideoRooms } from './modules/visits/video';
 
 export interface Container {
   config: ConsultationConfig;
@@ -11,6 +12,7 @@ export interface Container {
   database: Database<ConsultationSchema>;
   verifier: TokenVerifier;
   settings: AppSettings;
+  video: VideoRooms;
 }
 
 /** CONSULTATION_DATABASE_URL, pointed at CONSULTATION_DATABASE_NAME when that is set. */
@@ -45,6 +47,16 @@ export function createContainer(config: ConsultationConfig): Container {
     slotStepMinutes: config.BOOKING_SLOT_STEP_MINUTES,
     minNoticeMinutes: config.BOOKING_MIN_NOTICE_MINUTES,
     maxDaysAhead: config.BOOKING_MAX_DAYS_AHEAD,
+    visitPolicy: {
+      changeCutoffHours: config.VISIT_CHANGE_CUTOFF_HOURS,
+      maxReschedules: config.VISIT_MAX_RESCHEDULES,
+      checkInMinutes: config.VISIT_CHECK_IN_MINUTES,
+    },
+    publicApiUrl: config.PUBLIC_API_URL,
   };
-  return { config, logger, database, verifier, settings };
+  const video: VideoRooms =
+    config.VIDEO_PROVIDER === 'daily'
+      ? new DailyRooms(config.DAILY_API_KEY!)
+      : new FakeRooms(config.PUBLIC_API_URL);
+  return { config, logger, database, verifier, settings, video };
 }

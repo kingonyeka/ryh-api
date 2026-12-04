@@ -64,6 +64,20 @@ profile" email lands in Mailpit with the PDF attached.
    then an optional password.
 6. **Expired holds** are released by the job every minute.
 
+## The visit (after paying)
+
+- `visit_state`: scheduled → waiting → admitted → in_progress → completed (or no_show, missed).
+- **Waiting room** (ours): check in from 15 minutes before; Dr. Dieter admits; only then does the
+  member get a Daily meeting token. Rooms are **private**, made on first join, open 30 minutes
+  before and close (everyone removed) an hour after the end. Cloud recording and transcript
+  storage are on for the room; only Dr. Dieter's owner token can record. Members never get
+  recordings.
+- **Reschedule / cancel**: members until 24 hours before (twice); staff any time. Cancelling
+  emits `consultation.booking.cancelled.v1` with `refund: true`; commerce refunds the order.
+- **Jobs** (every minute): reminders (day before, hour before); close visits that ran out.
+- **Calendar feed**: `/v1/calendar/<token>.ics`, one secret link per member (only its hash kept).
+- `VIDEO_PROVIDER=daily` + `DAILY_API_KEY` for real calls; `fake` (default) gives a test page.
+
 ## The questions
 
 | #   | Key                   | Asked   | Section          | Scores (of 32)                                  | Drivers                         |
@@ -118,19 +132,26 @@ src/
 
 ## Settings
 
-| Variable                     | Default |                                                          |
-| ---------------------------- | ------- | -------------------------------------------------------- |
-| `CONSULTATION_DATABASE_URL`  | —       | its own database                                         |
-| `CONSULTATION_DATABASE_NAME` | —       | Render: the `consultation` database on the shared server |
-| `APP_URL`                    | —       | links in emails                                          |
-| `GUEST_ASSESSMENT_DAYS`      | `30`    | unclaimed guest assessments are deleted after this       |
-| `PROFILE_EMAILS_PER_HOUR`    | `3`     | "Email my profile" limit per assessment                  |
-| `JOBS_INTERVAL_MS`           | `60000` | how often the jobs run                                   |
-| `BOOKING_HOLD_MINUTES`       | `10`    | how long a picked time is held                           |
-| `BOOKING_SLOT_STEP_MINUTES`  | `30`    | start times every N minutes                              |
-| `BOOKING_MIN_NOTICE_MINUTES` | `120`   | earliest booking from now                                |
-| `BOOKING_MAX_DAYS_AHEAD`     | `60`    | latest booking                                           |
-| `RABBITMQ_URL`               | —       | events in and out                                        |
+| Variable                     | Default                 |                                                          |
+| ---------------------------- | ----------------------- | -------------------------------------------------------- |
+| `CONSULTATION_DATABASE_URL`  | —                       | its own database                                         |
+| `CONSULTATION_DATABASE_NAME` | —                       | Render: the `consultation` database on the shared server |
+| `APP_URL`                    | —                       | links in emails                                          |
+| `GUEST_ASSESSMENT_DAYS`      | `30`                    | unclaimed guest assessments are deleted after this       |
+| `PROFILE_EMAILS_PER_HOUR`    | `3`                     | "Email my profile" limit per assessment                  |
+| `JOBS_INTERVAL_MS`           | `60000`                 | how often the jobs run                                   |
+| `BOOKING_HOLD_MINUTES`       | `10`                    | how long a picked time is held                           |
+| `BOOKING_SLOT_STEP_MINUTES`  | `30`                    | start times every N minutes                              |
+| `BOOKING_MIN_NOTICE_MINUTES` | `120`                   | earliest booking from now                                |
+| `BOOKING_MAX_DAYS_AHEAD`     | `60`                    | latest booking                                           |
+| `RABBITMQ_URL`               | —                       | events in and out                                        |
+| `VIDEO_PROVIDER`             | `fake`                  | `daily` for real calls (needs `DAILY_API_KEY`)           |
+| `DAILY_API_KEY`              | —                       | Daily dashboard → Developers                             |
+| `ALLOW_FAKE_VIDEO`           | `false`                 | `fake` in production only if `true` (staging)            |
+| `VISIT_CHANGE_CUTOFF_HOURS`  | `24`                    | no member reschedule/refund inside this                  |
+| `VISIT_MAX_RESCHEDULES`      | `2`                     | moves per booking                                        |
+| `VISIT_CHECK_IN_MINUTES`     | `15`                    | the waiting room opens                                   |
+| `PUBLIC_API_URL`             | `http://localhost:8000` | calendar feed links                                      |
 
 Endpoints: [API reference → Health assessment](../../docs/api-reference.md#health-assessment-consultation)
 and [Booking a consultation](../../docs/api-reference.md#booking-a-consultation-consultation).

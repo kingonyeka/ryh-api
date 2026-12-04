@@ -151,6 +151,13 @@ metadata }]`. Payment, installment and refund events add their own fields.
 | `commerce.installment.overdue.v1` | Installment late                            |
 | `commerce.refund.succeeded.v1`    | A refund went through                       |
 
+## Events commerce listens to (queue `commerce.events`)
+
+- `identity.guest.provisioned.v1`: a guest's order moves to their new account (and earns credits).
+- `consultation.booking.cancelled.v1` with `refund: true`: every payment on the order is refunded
+  in full (recorded as by the system). The provider is asked first and the event is marked done
+  only after, so an outage means a retry.
+
 ## Selling something from another service
 
 1. Create a product (admin app, or `POST /v1/admin/products`) with `kind` (`consultation`,

@@ -20,6 +20,10 @@ export const PERMISSIONS = {
   'consultations:read': { area: 'Consultations', label: 'View consultations and intake forms' },
   'consultations:manage': { area: 'Consultations', label: 'Book, reschedule and cancel' },
   'clinicians:manage': { area: 'Consultations', label: 'Manage clinicians and their schedules' },
+  'visits:conduct': {
+    area: 'Consultations',
+    label: 'Run video visits: join, admit from the waiting room, end',
+  },
   'consultation_plans:manage': {
     area: 'Consultations',
     label: 'Write and update consultation plans',

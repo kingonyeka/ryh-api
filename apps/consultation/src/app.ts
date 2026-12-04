@@ -18,6 +18,10 @@ import { bookingRouter } from './modules/booking/booking.routes';
 import { BookingService } from './modules/booking/booking.service';
 import { ConsultationEventHandler } from './modules/events/event-handler';
 import { ConsultationJobs } from './modules/jobs/jobs';
+import type { VisitPolicy } from './modules/booking/booking.service';
+import { FakeRooms, type VideoRooms } from './modules/visits/video';
+import { visitRouter } from './modules/visits/visit.routes';
+import { VisitService } from './modules/visits/visit.service';
 
 export interface AppSettings {
   corsOrigins: readonly string[];
@@ -30,6 +34,10 @@ export interface AppSettings {
   slotStepMinutes: number;
   minNoticeMinutes: number;
   maxDaysAhead: number;
+  /** 24-hour rule, reschedule limit, waiting room opening. */
+  visitPolicy?: VisitPolicy | undefined;
+  /** The gateway's public URL (calendar feed links). */
+  publicApiUrl?: string | undefined;
 }
 
 export interface AppDependencies {
@@ -37,10 +45,17 @@ export interface AppDependencies {
   database: Pick<Database<ConsultationSchema>, 'db' | 'ping'>;
   verifier: TokenVerifier;
   settings: AppSettings;
+  /** Daily.co, or the fake (default) for local and tests. */
+  video?: VideoRooms | undefined;
 }
 
 /** Every consultation object, wired once (used by the HTTP app, the jobs and the tests). */
-export function createServices({ logger, database, settings }: Omit<AppDependencies, 'verifier'>) {
+export function createServices({
+  logger,
+  database,
+  settings,
+  video = new FakeRooms(settings.publicApiUrl ?? 'http://localhost:8000'),
+}: Omit<AppDependencies, 'verifier'>) {
   const assessments = new AssessmentService(database.db, {
     profileEmailsPerHour: settings.profileEmailsPerHour,
     guestAssessmentDays: settings.guestAssessmentDays,
@@ -52,10 +67,14 @@ export function createServices({ logger, database, settings }: Omit<AppDependenc
   });
   const bookings = new BookingService(database.db, availability, assessments, logger, {
     holdMinutes: settings.holdMinutes,
+    policy: settings.visitPolicy,
+  });
+  const visits = new VisitService(database.db, bookings, availability, video, logger, {
+    publicApiUrl: settings.publicApiUrl ?? 'http://localhost:8000',
   });
   const events = new ConsultationEventHandler(database.db, bookings, logger);
-  const jobs = new ConsultationJobs(assessments, bookings, logger, settings.jobsIntervalMs);
-  return { assessments, availability, bookings, events, jobs };
+  const jobs = new ConsultationJobs(assessments, bookings, logger, settings.jobsIntervalMs, visits);
+  return { assessments, availability, bookings, visits, video, events, jobs };
 }
 
 /** Builds the consultation HTTP app. Kept apart from main.ts so tests can create it directly. */
@@ -70,6 +89,7 @@ export function createApp(deps: AppDependencies, services = createServices(deps)
   app.use(healthRouter({ database: () => database.ping() }));
   app.use(assessmentRouter(verifier, services.assessments));
   app.use(bookingRouter(verifier, services.availability, services.bookings));
+  app.use(visitRouter(verifier, services.visits, { fakeVideo: services.video.name === 'fake' }));
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

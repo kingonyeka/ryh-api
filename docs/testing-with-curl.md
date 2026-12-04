@@ -402,6 +402,21 @@ TOKEN=paste-accessToken
 curl "$API/v1/bookings" -H "Authorization: Bearer $TOKEN"              # upcoming consultations
 ```
 
+After paying (`$B` confirmed):
+
+```bash
+curl "$API/v1/bookings/$B/visit" -H "$BH"                              # the waiting room
+curl -X POST "$API/v1/bookings/$B/visit/check-in" -H "$BH"            # from 15 min before
+curl -X POST "$API/v1/bookings/$B/visit/join" -H "$BH"                # once admitted
+curl -X POST "$API/v1/bookings/$B/reschedule" -H "$BH" -H 'Content-Type: application/json' \
+  -d '{"startsAt":"paste-a-free-time"}'                                 # 24 h+ ahead, twice
+curl -X POST "$API/v1/bookings/$B/cancel" -H "$BH" -H 'Content-Type: application/json' -d '{}'
+curl -X POST "$API/v1/bookings/calendar-feed" -H "Authorization: Bearer $TOKEN"
+# Dr. Dieter (staff token): the day, join, admit, running late, end
+curl "$API/v1/admin/visits" -H "Authorization: Bearer $STAFF_TOKEN"
+curl -X POST "$API/v1/admin/visits/$B/admit" -H "Authorization: Bearer $STAFF_TOKEN"
+```
+
 Dr. Dieter's hours (staff): `GET` / `PUT $API/v1/admin/schedule`, time off with
 `POST $API/v1/admin/schedule/time-off '{"startsAt":"…","endsAt":"…","reason":"…"}'`.
 
