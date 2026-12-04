@@ -22,6 +22,10 @@ import type { VisitPolicy } from './modules/booking/booking.service';
 import { FakeRooms, type VideoRooms } from './modules/visits/video';
 import { visitRouter } from './modules/visits/visit.routes';
 import { VisitService } from './modules/visits/visit.service';
+import { dailyWebhookRouter } from './modules/reports/daily-webhook';
+import { FakeNoteWriter, type NoteWriter } from './modules/reports/note-writer';
+import { reportRouter } from './modules/reports/report.routes';
+import { ReportService } from './modules/reports/report.service';
 
 export interface AppSettings {
   corsOrigins: readonly string[];
@@ -38,6 +42,10 @@ export interface AppSettings {
   visitPolicy?: VisitPolicy | undefined;
   /** The gateway's public URL (calendar feed links). */
   publicApiUrl?: string | undefined;
+  /** Transcripts are deleted this many days after publishing (default 90). */
+  transcriptRetentionDays?: number | undefined;
+  /** Daily webhook `hmac` (base64). */
+  dailyWebhookSecret?: string | undefined;
 }
 
 export interface AppDependencies {
@@ -47,6 +55,8 @@ export interface AppDependencies {
   settings: AppSettings;
   /** Daily.co, or the fake (default) for local and tests. */
   video?: VideoRooms | undefined;
+  /** Claude, or the fake (default) for local and tests. */
+  writer?: NoteWriter | undefined;
 }
 
 /** Every consultation object, wired once (used by the HTTP app, the jobs and the tests). */
@@ -55,6 +65,7 @@ export function createServices({
   database,
   settings,
   video = new FakeRooms(settings.publicApiUrl ?? 'http://localhost:8000'),
+  writer = new FakeNoteWriter(),
 }: Omit<AppDependencies, 'verifier'>) {
   const assessments = new AssessmentService(database.db, {
     profileEmailsPerHour: settings.profileEmailsPerHour,
@@ -69,12 +80,22 @@ export function createServices({
     holdMinutes: settings.holdMinutes,
     policy: settings.visitPolicy,
   });
+  const reports = new ReportService(database.db, assessments, writer, logger, {
+    transcriptRetentionDays: settings.transcriptRetentionDays ?? 90,
+  });
   const visits = new VisitService(database.db, bookings, availability, video, logger, {
     publicApiUrl: settings.publicApiUrl ?? 'http://localhost:8000',
   });
   const events = new ConsultationEventHandler(database.db, bookings, logger);
-  const jobs = new ConsultationJobs(assessments, bookings, logger, settings.jobsIntervalMs, visits);
-  return { assessments, availability, bookings, visits, video, events, jobs };
+  const jobs = new ConsultationJobs(
+    assessments,
+    bookings,
+    logger,
+    settings.jobsIntervalMs,
+    visits,
+    reports,
+  );
+  return { assessments, availability, bookings, visits, reports, video, writer, events, jobs };
 }
 
 /** Builds the consultation HTTP app. Kept apart from main.ts so tests can create it directly. */
@@ -90,6 +111,16 @@ export function createApp(deps: AppDependencies, services = createServices(deps)
   app.use(assessmentRouter(verifier, services.assessments));
   app.use(bookingRouter(verifier, services.availability, services.bookings));
   app.use(visitRouter(verifier, services.visits, { fakeVideo: services.video.name === 'fake' }));
+  app.use(reportRouter(verifier, services.reports));
+  app.use(
+    dailyWebhookRouter({
+      db: database.db,
+      video: services.video,
+      reports: services.reports,
+      logger,
+      secret: settings.dailyWebhookSecret,
+    }),
+  );
 
   app.use(notFoundHandler());
   app.use(errorHandler(logger));

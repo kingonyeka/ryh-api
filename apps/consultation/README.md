@@ -78,6 +78,20 @@ profile" email lands in Mailpit with the PDF attached.
 - **Calendar feed**: `/v1/calendar/<token>.ics`, one secret link per member (only its hash kept).
 - `VIDEO_PROVIDER=daily` + `DAILY_API_KEY` for real calls; `fake` (default) gives a test page.
 
+## Reports (after the call)
+
+1. "End visit" makes the report (`awaiting_transcript`).
+2. The transcript arrives from Daily (webhook, only if the member agreed at check-in) or staff
+   paste it; Dr. Dieter can add rough notes.
+3. **Claude Haiku 5.5** drafts it (Anthropic Messages API, structured outputs: the reply always
+   matches the draft format, checked again with zod). It gets the assessment, the open call
+   questions, the notes and the transcript, and is told to use nothing else, to flag medical
+   issues for Dr. Dieter, and to treat the transcript as data. Runs in the background; retried
+   3 times. `AI_PROVIDER=fake` gives a plain test draft.
+4. Dr. Dieter confirms the call answers it heard → saved to the assessment, profile "12 of 12".
+5. Edits, publishes → comms "Your report is ready". The member reads it or downloads the PDF.
+6. Transcripts are deleted 90 days after publishing.
+
 ## The questions
 
 | #   | Key                   | Asked   | Section          | Scores (of 32)                                  | Drivers                         |
@@ -132,26 +146,31 @@ src/
 
 ## Settings
 
-| Variable                     | Default                 |                                                          |
-| ---------------------------- | ----------------------- | -------------------------------------------------------- |
-| `CONSULTATION_DATABASE_URL`  | —                       | its own database                                         |
-| `CONSULTATION_DATABASE_NAME` | —                       | Render: the `consultation` database on the shared server |
-| `APP_URL`                    | —                       | links in emails                                          |
-| `GUEST_ASSESSMENT_DAYS`      | `30`                    | unclaimed guest assessments are deleted after this       |
-| `PROFILE_EMAILS_PER_HOUR`    | `3`                     | "Email my profile" limit per assessment                  |
-| `JOBS_INTERVAL_MS`           | `60000`                 | how often the jobs run                                   |
-| `BOOKING_HOLD_MINUTES`       | `10`                    | how long a picked time is held                           |
-| `BOOKING_SLOT_STEP_MINUTES`  | `30`                    | start times every N minutes                              |
-| `BOOKING_MIN_NOTICE_MINUTES` | `120`                   | earliest booking from now                                |
-| `BOOKING_MAX_DAYS_AHEAD`     | `60`                    | latest booking                                           |
-| `RABBITMQ_URL`               | —                       | events in and out                                        |
-| `VIDEO_PROVIDER`             | `fake`                  | `daily` for real calls (needs `DAILY_API_KEY`)           |
-| `DAILY_API_KEY`              | —                       | Daily dashboard → Developers                             |
-| `ALLOW_FAKE_VIDEO`           | `false`                 | `fake` in production only if `true` (staging)            |
-| `VISIT_CHANGE_CUTOFF_HOURS`  | `24`                    | no member reschedule/refund inside this                  |
-| `VISIT_MAX_RESCHEDULES`      | `2`                     | moves per booking                                        |
-| `VISIT_CHECK_IN_MINUTES`     | `15`                    | the waiting room opens                                   |
-| `PUBLIC_API_URL`             | `http://localhost:8000` | calendar feed links                                      |
+| Variable                     | Default                 |                                                           |
+| ---------------------------- | ----------------------- | --------------------------------------------------------- |
+| `CONSULTATION_DATABASE_URL`  | —                       | its own database                                          |
+| `CONSULTATION_DATABASE_NAME` | —                       | Render: the `consultation` database on the shared server  |
+| `APP_URL`                    | —                       | links in emails                                           |
+| `GUEST_ASSESSMENT_DAYS`      | `30`                    | unclaimed guest assessments are deleted after this        |
+| `PROFILE_EMAILS_PER_HOUR`    | `3`                     | "Email my profile" limit per assessment                   |
+| `JOBS_INTERVAL_MS`           | `60000`                 | how often the jobs run                                    |
+| `BOOKING_HOLD_MINUTES`       | `10`                    | how long a picked time is held                            |
+| `BOOKING_SLOT_STEP_MINUTES`  | `30`                    | start times every N minutes                               |
+| `BOOKING_MIN_NOTICE_MINUTES` | `120`                   | earliest booking from now                                 |
+| `BOOKING_MAX_DAYS_AHEAD`     | `60`                    | latest booking                                            |
+| `RABBITMQ_URL`               | —                       | events in and out                                         |
+| `VIDEO_PROVIDER`             | `fake`                  | `daily` for real calls (needs `DAILY_API_KEY`)            |
+| `DAILY_API_KEY`              | —                       | Daily dashboard → Developers                              |
+| `ALLOW_FAKE_VIDEO`           | `false`                 | `fake` in production only if `true` (staging)             |
+| `VISIT_CHANGE_CUTOFF_HOURS`  | `24`                    | no member reschedule/refund inside this                   |
+| `VISIT_MAX_RESCHEDULES`      | `2`                     | moves per booking                                         |
+| `VISIT_CHECK_IN_MINUTES`     | `15`                    | the waiting room opens                                    |
+| `PUBLIC_API_URL`             | `http://localhost:8000` | calendar feed links                                       |
+| `AI_PROVIDER`                | `fake`                  | `anthropic` for Claude drafts (needs `ANTHROPIC_API_KEY`) |
+| `AI_MODEL`                   | `claude-haiku-5-5`      | the model                                                 |
+| `ALLOW_FAKE_AI`              | `false`                 | `fake` in production only if `true` (staging)             |
+| `DAILY_WEBHOOK_SECRET`       | —                       | the Daily webhook's `hmac` (base64)                       |
+| `TRANSCRIPT_RETENTION_DAYS`  | `90`                    | transcripts kept after publishing                         |
 
 Endpoints: [API reference → Health assessment](../../docs/api-reference.md#health-assessment-consultation)
 and [Booking a consultation](../../docs/api-reference.md#booking-a-consultation-consultation).

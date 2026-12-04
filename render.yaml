@@ -189,6 +189,16 @@ services:
         value: 'true'
       - key: DAILY_API_KEY
         sync: false
+      - key: DAILY_WEBHOOK_SECRET
+        sync: false
+      # Report drafts: a plain test draft until ANTHROPIC_API_KEY is added (then
+      # AI_PROVIDER=anthropic: Claude Haiku 5.5).
+      - key: AI_PROVIDER
+        value: fake
+      - key: ALLOW_FAKE_AI
+        value: 'true'
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - fromGroup: ryh-shared
       - key: CORS_VIA_GATEWAY
         value: 'true'

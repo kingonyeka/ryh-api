@@ -61,3 +61,19 @@ book_and_pay() {
   press "$url" pay >/dev/null
   wait_for_status "/v1/bookings/$BOOKING" status confirmed
 }
+
+# local_sql SQL: runs SQL on the local consultation database (localhost only: "time travel" for
+# visits, which can't otherwise start before their time). Prints the rows as JSON.
+# (Uses the pg driver from packages/db.)
+local_sql() {
+  [[ "$API" == *localhost* ]] || return 1
+  local url
+  url="$(grep -E '^CONSULTATION_DATABASE_URL=' "$ROOT/.env" | head -1 | cut -d= -f2-)"
+  [ -n "$url" ] || return 1
+  (cd "$ROOT/packages/db" && SQL="$1" DB_URL="$url" node -e '
+    const { Client } = require("pg");
+    const c = new Client({ connectionString: process.env.DB_URL });
+    c.connect().then(() => c.query(process.env.SQL))
+      .then((r) => { process.stdout.write(JSON.stringify(r.rows)); return c.end(); })
+      .catch((e) => { console.error(e.message); process.exit(1); });')
+}

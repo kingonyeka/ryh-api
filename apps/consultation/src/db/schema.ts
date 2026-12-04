@@ -211,6 +211,8 @@ export const bookings = pgTable(
     /** "Dr. Dieter is running about 10 minutes late." */
     runningLateMinutes: integer('running_late_minutes'),
     rescheduleCount: integer('reschedule_count').notNull().default(0),
+    /** Asked at check-in: may the call be transcribed for Dr. Dieter's notes? (null = not asked) */
+    transcriptConsent: boolean('transcript_consent'),
     /** Reminders already sent for the current time (cleared on reschedule). */
     reminderDaySentAt: timestamptz('reminder_day_sent_at'),
     reminderHourSentAt: timestamptz('reminder_hour_sent_at'),
@@ -248,6 +250,63 @@ export const outboxMessages = pgTable(
   (table) => [index('outbox_messages_unpublished_idx').on(table.createdAt)],
 );
 
+/**
+ * After the call: transcript → AI draft (Claude) → Dr. Dieter reviews and edits → published to
+ * the member. awaiting_transcript (no transcript or notes yet) → drafting → draft_ready (or
+ * draft_failed: retry) → published.
+ */
+export const reportStatus = pgEnum('report_status', [
+  'awaiting_transcript',
+  'drafting',
+  'draft_ready',
+  'draft_failed',
+  'published',
+]);
+
+/** One report per visit. */
+export const reports = pgTable(
+  'reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id'),
+    assessmentId: uuid('assessment_id'),
+    status: reportStatus('status').notNull().default('awaiting_transcript'),
+    /** The call transcript (Daily, or pasted by staff). Deleted after the retention period. */
+    transcript: text('transcript'),
+    transcriptSource: text('transcript_source'),
+    /** Daily's transcript ID (one per call session). */
+    transcriptId: text('transcript_id'),
+    transcriptReceivedAt: timestamptz('transcript_received_at'),
+    transcriptDeletedAt: timestamptz('transcript_deleted_at'),
+    /** Dr. Dieter's rough notes from the call (private; used for the draft). */
+    clinicianNotes: text('clinician_notes').notNull().default(''),
+    /** What the AI wrote, kept unchanged (for audit), with its call-answer suggestions. */
+    aiDraft: jsonb('ai_draft'),
+    aiModel: text('ai_model'),
+    draftAttempts: integer('draft_attempts').notNull().default(0),
+    draftStartedAt: timestamptz('draft_started_at'),
+    draftedAt: timestamptz('drafted_at'),
+    draftError: text('draft_error'),
+    /** What the member sees (starts as the AI draft; Dr. Dieter edits it). */
+    content: jsonb('content'),
+    /** Only for the care team (clinical notes, flags). */
+    privateNotes: text('private_notes').notNull().default(''),
+    answersAppliedAt: timestamptz('answers_applied_at'),
+    publishedAt: timestamptz('published_at'),
+    publishedById: uuid('published_by_id'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('reports_booking_key').on(table.bookingId),
+    index('reports_user_idx').on(table.userId, table.publishedAt),
+    index('reports_status_idx').on(table.status, table.updatedAt),
+  ],
+);
+
 /** "Subscribe in your calendar": one secret feed URL per member (only its hash is kept). */
 export const calendarFeeds = pgTable(
   'calendar_feeds',
@@ -267,6 +326,7 @@ export const schema = {
   timeOff,
   bookings,
   calendarFeeds,
+  reports,
   processedEvents,
   outboxMessages,
 };
@@ -276,3 +336,4 @@ export type AssessmentAnswer = typeof assessmentAnswers.$inferSelect;
 export type Clinician = typeof clinicians.$inferSelect;
 export type AvailabilityRule = typeof availabilityRules.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type Report = typeof reports.$inferSelect;

@@ -12,6 +12,7 @@ import { idParams } from '../booking/booking.schemas';
 import type { BookingAccess } from '../booking/booking.service';
 import {
   cancelBody,
+  checkInBody,
   dayQuery,
   feedParams,
   rescheduleBody,
@@ -50,7 +51,7 @@ export function visitRouter(
   /** POST /v1/bookings/:id/visit/check-in — "I'm here". */
   router.post('/v1/bookings/:id/visit/check-in', anyone, async (req, res) => {
     const { id } = parse(idParams, req.params);
-    res.json(await visits.checkIn(id, accessOf(req)));
+    res.json(await visits.checkIn(id, accessOf(req), parse(checkInBody, req.body ?? {})));
   });
 
   /** POST /v1/bookings/:id/visit/join — the room and a personal token (once admitted). */

@@ -51,4 +51,50 @@ export const profileEmail = defineNotification<ProfileEmailPayload>({
   }),
 });
 
-export const consultationNotifications = [profileEmail];
+interface ReportPublishedPayload {
+  reportId: string;
+  bookingId: string;
+  userId: string | null;
+  email: string | null;
+  fullName: string | null;
+  visitName: string;
+}
+
+/**
+ * Dr. Dieter published the visit report. The email never carries its contents (health details
+ * stay behind sign-in); it links to the dashboard.
+ */
+export const reportPublished = defineNotification<ReportPublishedPayload>({
+  key: 'consultation.report_published',
+  eventType: 'consultation.report.published.v1',
+  category: null,
+  recipient: (p, contact) =>
+    p.userId || p.email
+      ? {
+          userId: p.userId ?? undefined,
+          fullName: contact?.fullName || p.fullName || '',
+          email: contact?.email ?? p.email,
+        }
+      : undefined,
+  render: (p, r, { appUrl }) => ({
+    email: {
+      subject: 'Your consultation report is ready',
+      ...renderEmail({
+        preheader: 'Read it in your Reclaim dashboard.',
+        heading: 'Your report is ready',
+        paragraphs: [
+          `Hi ${firstName(r.fullName)}, Dr. Dieter has written up your ${p.visitName}: what we found, your plan and next steps.`,
+          'Sign in to read it or download it as a PDF.',
+        ],
+        button: { label: 'Read your report', url: `${appUrl}/reports/${p.reportId}` },
+      }),
+    },
+    inApp: {
+      title: 'Your report is ready',
+      body: p.visitName,
+      link: `/reports/${p.reportId}`,
+    },
+  }),
+});
+
+export const consultationNotifications = [profileEmail, reportPublished];

@@ -91,6 +91,20 @@ export const consultationEnvSchema = baseEnvSchema
     DAILY_API_KEY: optionalText(),
     /** `fake` is refused in production unless this is true (staging before Daily is set up). */
     ALLOW_FAKE_VIDEO: flag(false),
+    /** Daily webhook secret (base64, the `hmac` given when creating the webhook). */
+    DAILY_WEBHOOK_SECRET: optionalText(),
+
+    /** Report drafts: anthropic (Claude) or fake (a plain test draft, no AI). */
+    AI_PROVIDER: z.enum(['anthropic', 'fake']).default('fake'),
+    /** Anthropic Console → API keys. */
+    ANTHROPIC_API_KEY: optionalText(),
+    /** Claude Haiku 5.5: fast and the cheapest. */
+    AI_MODEL: z.string().trim().min(1).default('claude-haiku-5-5'),
+    /** `fake` drafts in production only if this is true (staging). */
+    ALLOW_FAKE_AI: flag(false),
+    /** Call transcripts are deleted this many days after the report is published. */
+    TRANSCRIPT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+
     /** The gateway's public URL: the calendar feed link and the fake room. */
     PUBLIC_API_URL: z.url().default('http://localhost:8000'),
   })
@@ -100,6 +114,21 @@ export const consultationEnvSchema = baseEnvSchema
         code: 'custom',
         path: ['DAILY_API_KEY'],
         message: 'is required when VIDEO_PROVIDER=daily',
+      });
+    }
+    if (env.AI_PROVIDER === 'anthropic' && !env.ANTHROPIC_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ANTHROPIC_API_KEY'],
+        message: 'is required when AI_PROVIDER=anthropic',
+      });
+    }
+    if (env.AI_PROVIDER === 'fake' && env.NODE_ENV === 'production' && !env.ALLOW_FAKE_AI) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_PROVIDER'],
+        message:
+          'fake drafts in production: set AI_PROVIDER=anthropic (or ALLOW_FAKE_AI=true on staging)',
       });
     }
     if (env.VIDEO_PROVIDER === 'fake' && env.NODE_ENV === 'production' && !env.ALLOW_FAKE_VIDEO) {

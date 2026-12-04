@@ -3,6 +3,9 @@ import { z } from 'zod';
 const instant = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 const note = z.string().trim().min(2).max(500);
 
+/** "May we transcribe the call for Dr. Dieter's notes?" (asked in the waiting room). */
+export const checkInBody = z.object({ transcriptConsent: z.boolean().optional() });
+
 export const rescheduleBody = z.object({ startsAt: instant });
 
 export const cancelBody = z.object({ reason: note.optional() });
