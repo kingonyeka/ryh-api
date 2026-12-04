@@ -5,6 +5,12 @@ import { commerceNotifications, formatMoney } from './catalog/commerce';
 import { profileEmail } from './catalog/consultation';
 import {
   bookingCancelled,
+  bookingRescheduled,
+  visitAdmitted,
+  visitMissed,
+  visitNoShow,
+  visitReminder,
+  visitRunningLate,
   bookingConfirmed,
   bookingConflict,
   guestBooked,
@@ -190,13 +196,52 @@ describe('catalog', () => {
     const cancelled = bookingCancelled.render({ ...booking, reason: 'refunded' }, member, {
       appUrl: '',
     });
-    expect(cancelled.email?.text).toContain('cancelled and refunded');
+    expect(cancelled.email?.text).toContain('You are refunded in full');
     expect(
       Buffer.from(cancelled.email!.attachments![0]!.contentBase64, 'base64').toString(),
     ).toContain('STATUS:CANCELLED');
     expect(
       bookingCancelled.recipient({ ...booking, userId: null, email: null }, undefined),
     ).toBeUndefined();
+
+    // Reschedules, reminders and the visit itself.
+    const ctx = { appUrl: 'https://app.test' };
+    const moved = bookingRescheduled.render(
+      { ...booking, sequence: 1, previousStartsAt: '2026-11-23T15:30:00.000Z' },
+      member,
+      ctx,
+    );
+    expect(moved.email?.subject).toBe('New time: Tue, Nov 24 · 10:30 AM EST');
+    expect(moved.email?.text).toContain('it was Mon, Nov 23');
+    expect(Buffer.from(moved.email!.attachments![0]!.contentBase64, 'base64').toString()).toContain(
+      'SEQUENCE:1',
+    );
+    expect(bookingRescheduled.render(booking, member, ctx).email?.text).not.toContain('it was');
+    expect(
+      bookingRescheduled.recipient({ ...booking, userId: null, email: null }, undefined),
+    ).toBeUndefined();
+    expect(bookingRescheduled.recipient({ ...booking, userId: null }, undefined)?.email).toBe(
+      'tolu@ryh.test',
+    );
+    expect(visitReminder.render({ ...booking, when: 'day' }, member, ctx).email?.subject).toBe(
+      'Tomorrow: Metabolic Reset Fit Consultation at Tue, Nov 24 · 10:30 AM EST',
+    );
+    const hour = visitReminder.render({ ...booking, when: 'hour' }, member, ctx);
+    expect(hour.email?.subject).toBe('Starting soon: Metabolic Reset Fit Consultation');
+    expect(hour.inApp?.title).toBe('Starting in an hour');
+    const late = visitRunningLate.render({ ...booking, runningLateMinutes: 10 }, member, ctx);
+    expect(late.sms).toContain('about 10 minutes late');
+    expect(late.email?.subject).toBe('Dr. Dieter is running about 10 minutes late');
+    expect(visitAdmitted.render(booking, member, ctx).sms).toContain('ready for you');
+    expect(visitNoShow.render(booking, member, ctx).email?.subject).toBe('We missed you today');
+    expect(visitMissed.render(booking, member, ctx).email?.text).toContain("that's on us");
+    expect(
+      bookingCancelled.render(
+        { ...booking, reason: 'member_cancelled', refund: false },
+        member,
+        ctx,
+      ).email?.text,
+    ).not.toContain('refunded');
 
     const provisioned = {
       userId: 'u2',

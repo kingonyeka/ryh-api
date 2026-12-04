@@ -304,6 +304,10 @@ message under its input:
 | "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                               |
 | Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                              |
 | Dashboard "Your next consultation"                             | `GET /v1/bookings`                                                |
+| "Reschedule" / "Cancel"                                        | `POST /v1/bookings/:id/reschedule` / `…/cancel`                   |
+| "Add to calendar" (subscribe)                                  | `POST /v1/bookings/calendar-feed`                                 |
+| Waiting room ("Dr. Dieter will let you in")                    | `GET /v1/bookings/:id/visit`, `POST …/visit/check-in`             |
+| In call                                                        | `POST /v1/bookings/:id/visit/join` → Daily                        |
 
 ---
 
@@ -1350,6 +1354,64 @@ Let the time go (leaving the page) → `204`. `409 booking_not_held` once paid.
 | `POST /v1/admin/schedule/time-off`       | `consultations:manage` | `{ "startsAt", "endsAt", "reason" }` → `201`                                                                                |
 | `DELETE /v1/admin/schedule/time-off/:id` | `consultations:manage` | `204`                                                                                                                       |
 
+### The visit: waiting room, call, reschedule, cancel (consultation)
+
+Once paid, a booking has a `visit` (on `GET /v1/bookings/:id` and in `GET /v1/bookings`):
+
+```json
+"visit": {
+  "state": "scheduled",
+  "runningLateMinutes": null,
+  "rescheduleCount": 0,
+  "changeBy": "2026-12-04T14:00:00.000Z",
+  "canReschedule": true,
+  "canCancel": true,
+  "checkInFrom": "2026-12-05T13:45:00.000Z",
+  "canCheckIn": false
+}
+```
+
+States: `scheduled` → `waiting` (checked in) → `admitted` (Dr. Dieter let them in) →
+`in_progress` → `completed`; or `no_show` (never came), `missed` (waited, the call didn't
+happen: the care team rebooks). **Rules:** reschedule or cancel (refunded in full) until **24
+hours** before, reschedule **twice**; inside 24 hours only staff can. The waiting room opens
+**15 minutes** before. Guests use `X-Booking-Token` on all of these.
+
+**The call** is Daily.co. The waiting room is ours: the app polls `GET …/visit` every few seconds;
+when `admitted` is `true`, `POST …/visit/join` gives the room and a personal token. Open it with
+Daily's client (`@daily-co/daily-js`): `callObject.join({ url: roomUrl, token })` or Daily
+Prebuilt. Locally and on staging (`VIDEO_PROVIDER=fake`) `roomUrl` is a test page, no video.
+
+| Endpoint                               |                          |                                                                                                                                                                                  |
+| -------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/bookings/:id/visit`           | 🔓 + booking token or 🔑 | Waiting room: `{ state, startsAt, checkInFrom, canCheckIn, checkedInAt, admitted, clinician: { name, inRoom, runningLateMinutes }, minutesToStart }`                             |
+| `POST /v1/bookings/:id/visit/check-in` | same                     | "I'm here" → the same. `409 too_early` (`checkInFrom`), `visit_over`                                                                                                             |
+| `POST /v1/bookings/:id/visit/join`     | same                     | `{ provider: "daily", roomUrl, token, expiresAt }`. `409 not_admitted`, `visit_over`; `502 video_provider_unavailable` (try again)                                               |
+| `POST /v1/bookings/:id/reschedule`     | same                     | `{ "startsAt" }` (a free time, same type) → the booking. `409 too_late_to_change` (`changeBy`), `reschedule_limit`, `slot_taken` (`nextAvailable`), `same_time`, `visit_started` |
+| `POST /v1/bookings/:id/cancel`         | same                     | `{ "reason"? }` → the booking (`cancelled`); commerce refunds the order in full. `409 too_late_to_change`                                                                        |
+| `POST /v1/bookings/calendar-feed`      | 🔑                       | "Subscribe in your calendar" → `201 { url, webcalUrl }`. Each call makes a new link (the old one stops). Phones: open `webcalUrl`; Google Calendar: "From URL" with `url`        |
+| `GET /v1/calendar/<token>.ics`         | the link is the key      | The feed: upcoming and last-30-day visits; moved ones update, cancelled ones show cancelled                                                                                      |
+
+Emails, texts and in-app (comms): new time (with the updated invite), reminders the day before
+and an hour before, "running about N minutes late", "Dr. Dieter is ready for you", "We missed
+you", "We're sorry" (missed), cancelled (refunded).
+
+#### Admin app: Dr. Dieter's day 🔑 (staff)
+
+| Endpoint                                 | Permission             |                                                                                                                                                   |
+| ---------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/visits?date=2026-12-05`   | `consultations:read`   | The clinic day (New York; default today): each visit's `state`, member, `assessmentId`, `waitingMinutes`, `clinicianInRoom`, `runningLateMinutes` |
+| `POST /v1/admin/visits/:id/join`         | `visits:conduct`       | Dr. Dieter's room link and **owner** token (can record, remove people)                                                                            |
+| `POST /v1/admin/visits/:id/admit`        | `visits:conduct`       | Let them in. `409 member_not_waiting`                                                                                                             |
+| `POST /v1/admin/visits/:id/running-late` | `visits:conduct`       | `{ "minutes": 10 }` (5–60): the member is told                                                                                                    |
+| `POST /v1/admin/visits/:id/complete`     | `visits:conduct`       | "End visit"                                                                                                                                       |
+| `POST /v1/admin/visits/:id/no-show`      | `visits:conduct`       | After the start time only                                                                                                                         |
+| `POST /v1/admin/bookings/:id/reschedule` | `consultations:manage` | `{ "startsAt", "reason"? }`: any time, no limit                                                                                                   |
+| `POST /v1/admin/bookings/:id/cancel`     | `consultations:manage` | `{ "reason", "refund": true }` (refund also needs `orders:refund`)                                                                                |
+
+A job every minute sends reminders and closes visits that ran out (`no_show` at the end, `missed`
+15 minutes after, `completed` an hour after if nobody pressed "End visit").
+
 ### Payments (commerce)
 
 Money is always an **integer in the smallest unit**: cents for USD, kobo for NGN
@@ -1778,6 +1840,17 @@ All codes the API can return, in one list.
 | `refund_failed`                  | 502    | Admin refund: the provider refused; try again            |
 | `slug_taken`                     | 409    | Admin: another product uses this slug                    |
 | `credit_not_found`               | 404    | Admin: no such credit                                    |
+| `visit_not_booked`               | 409    | The booking isn't paid (or is cancelled)                 |
+| `too_early`                      | 409    | The waiting room isn't open yet (`checkInFrom`)          |
+| `not_admitted`                   | 409    | Dr. Dieter hasn't let them in yet                        |
+| `visit_over` / `visit_started`   | 409    | Too late for that action                                 |
+| `visit_not_started`              | 409    | Staff: end / no-show before it started                   |
+| `member_not_waiting`             | 409    | Staff: admit before they checked in                      |
+| `too_late_to_change`             | 409    | Reschedule/cancel inside 24 hours (`changeBy`)           |
+| `reschedule_limit`               | 409    | Already moved twice                                      |
+| `same_time`                      | 409    | Reschedule to the time it already has                    |
+| `calendar_not_found`             | 404    | Calendar link replaced or made up                        |
+| `video_provider_unavailable`     | 502    | Daily didn't answer: try again                           |
 | `guest_details_required`         | 400    | Checkout signed out without `guest`                      |
 | `slot_taken`                     | 409    | That time was just booked (`nextAvailable`)              |
 | `slot_unavailable`               | 400    | Dr. Dieter isn't working at that time                    |

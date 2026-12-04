@@ -81,7 +81,7 @@ export function createServices({
     },
     credits,
   );
-  const events = new CommerceEventHandler(db, logger, credits);
+  const events = new CommerceEventHandler(db, logger, credits, adminOrders);
   return { processor, sync, orders, products, adminOrders, jobs, events, credits };
 }
 

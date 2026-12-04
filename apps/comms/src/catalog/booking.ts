@@ -1,6 +1,7 @@
 import { formatMoney } from './commerce';
 import { calendarAttachment, formatVisitTime } from './templates/calendar';
 import { firstName, renderEmail } from './templates/layout';
+import type { Contact } from '../db/schema';
 import { defineNotification } from './types';
 
 /**
@@ -26,18 +27,36 @@ interface BookingPayload {
   amount: number | null;
   currency: 'USD' | 'NGN' | null;
   reason?: string;
+  /** Bumped on every reschedule (calendar invites replace the old one). */
+  sequence?: number;
+  /** Cancelled: refunded in full. */
+  refund?: boolean;
+  previousStartsAt?: string;
+  when?: 'day' | 'hour';
+  runningLateMinutes?: number;
 }
 
 const invite = (p: BookingPayload, cancelled = false) =>
   calendarAttachment({
     uid: p.bookingId,
     title: `${p.visitName} with ${p.clinician}`,
-    description: `Video call, ${p.minutes} min. Join from your Reclaim dashboard: the button opens 10 minutes before. Booking ${p.reference}.`,
+    description: `Video call, ${p.minutes} min. Join from your Reclaim dashboard: the waiting room opens 15 minutes before. Booking ${p.reference}.`,
     startsAt: p.startsAt,
     endsAt: p.endsAt,
     location: 'Video call (Reclaim dashboard)',
+    sequence: (p.sequence ?? 0) + (cancelled ? 1 : 0),
     cancelled,
   });
+
+const member = (p: BookingPayload, contact: Contact | undefined) =>
+  p.userId || p.email
+    ? {
+        userId: p.userId ?? undefined,
+        fullName: contact?.fullName || p.fullName || '',
+        email: contact?.email ?? p.email,
+        phone: contact?.phone ?? p.phone,
+      }
+    : undefined;
 
 const summaryRows = (p: BookingPayload): [string, string][] => [
   ['Consultation', p.visitName],
@@ -73,7 +92,7 @@ export const bookingConfirmed = defineNotification<BookingPayload>({
           heading: `You're booked, ${firstName(r.fullName)}`,
           paragraphs: [
             `Your ${p.visitName} with ${p.clinician} is confirmed. The calendar invite is attached.`,
-            'The Join button opens 10 minutes before the call. Test your camera and mic the day before.',
+            'The waiting room opens 15 minutes before the call. Test your camera and mic the day before.',
           ],
           button: {
             label: 'View your consultation',
@@ -123,7 +142,7 @@ export const bookingConflict = defineNotification<BookingPayload>({
   }),
 });
 
-/** A confirmed visit cancelled by a refund (staff). */
+/** A confirmed visit cancelled: by the member (24 h+ before), by staff, or by a refund. */
 export const bookingCancelled = defineNotification<BookingPayload>({
   key: 'consultation.booking_cancelled',
   eventType: 'consultation.booking.cancelled.v1',
@@ -143,7 +162,7 @@ export const bookingCancelled = defineNotification<BookingPayload>({
         preheader: 'Book again whenever you are ready.',
         heading: 'Your consultation is cancelled',
         paragraphs: [
-          `Hi ${firstName(r.fullName)}, your ${p.visitName} on ${formatVisitTime(p.startsAt, p.timeZone)} is cancelled${p.reason === 'refunded' ? ' and refunded' : ''}.`,
+          `Hi ${firstName(r.fullName)}, your ${p.visitName} on ${formatVisitTime(p.startsAt, p.timeZone)} is cancelled${p.reason === 'refunded' || p.refund ? '. You are refunded in full: it shows on your card in 5–10 business days' : ''}.`,
           'Your reports and plan stay in your dashboard. Book again whenever you are ready.',
         ],
         button: { label: 'Book a new time', url: `${appUrl}/book` },
@@ -228,7 +247,7 @@ export const guestBooked = defineNotification<GuestProvisionedPayload>({
                   uid: visit.metadata.bookingId ?? p.orderId,
                   title: `${visit.name ?? 'Consultation'} with ${visit.metadata.clinician ?? 'Dr. Dieter'}`,
                   description:
-                    'Video call. Join from your Reclaim dashboard: the button opens 10 minutes before.',
+                    'Video call. Join from your Reclaim dashboard: the waiting room opens 15 minutes before.',
                   startsAt,
                   endsAt: new Date(new Date(startsAt).getTime() + minutes * 60_000).toISOString(),
                   location: 'Video call (Reclaim dashboard)',
@@ -275,10 +294,185 @@ export const signInCode = defineNotification<SignInCodePayload>({
   }),
 });
 
+/** Moved to a new time (member or care team): the updated invite replaces the old one. */
+export const bookingRescheduled = defineNotification<BookingPayload>({
+  key: 'consultation.booking_rescheduled',
+  eventType: 'consultation.booking.rescheduled.v1',
+  category: 'visitReminders',
+  recipient: member,
+  render: (p, r, { appUrl }) => {
+    const when = formatVisitTime(p.startsAt, p.timeZone);
+    return {
+      email: {
+        subject: `New time: ${when}`,
+        ...renderEmail({
+          preheader: `${p.visitName} with ${p.clinician}.`,
+          heading: 'Your consultation has a new time',
+          paragraphs: [
+            `Hi ${firstName(r.fullName)}, your ${p.visitName} with ${p.clinician} is now on ${when}${p.previousStartsAt ? ` (it was ${formatVisitTime(p.previousStartsAt, p.timeZone)})` : ''}.`,
+            'The updated calendar invite is attached; it replaces the old one.',
+          ],
+          button: {
+            label: 'View your consultation',
+            url: `${appUrl}/consultations/${p.bookingId}`,
+          },
+          summary: { title: 'Booking summary', rows: summaryRows(p) },
+        }),
+        attachments: [invite(p)],
+      },
+      sms: `Reclaim Your Health: your ${p.visitName} is now ${when}.`,
+      inApp: {
+        title: 'New time',
+        body: `${p.visitName} · ${when}`,
+        link: `/consultations/${p.bookingId}`,
+      },
+    };
+  },
+});
+
+/** The day before and an hour before (email + in-app). */
+export const visitReminder = defineNotification<BookingPayload>({
+  key: 'consultation.visit_reminder',
+  eventType: 'consultation.visit.reminder.v1',
+  category: 'visitReminders',
+  recipient: member,
+  render: (p, r, { appUrl }) => {
+    const when = formatVisitTime(p.startsAt, p.timeZone);
+    const soon = p.when === 'hour';
+    return {
+      email: {
+        subject: soon ? `Starting soon: ${p.visitName}` : `Tomorrow: ${p.visitName} at ${when}`,
+        ...renderEmail({
+          preheader: soon
+            ? 'The waiting room opens 15 minutes before.'
+            : 'Test your camera and mic today.',
+          heading: soon ? 'Your consultation starts in an hour' : 'Your consultation is coming up',
+          paragraphs: [
+            `Hi ${firstName(r.fullName)}, your ${p.visitName} with ${p.clinician} is on ${when}.`,
+            soon
+              ? 'Find a quiet spot with good light. The waiting room opens 15 minutes before; Dr. Dieter lets you in.'
+              : 'Use a phone or computer with a camera, and allow camera and mic when asked. Need to move it? You can until 24 hours before.',
+          ],
+          button: {
+            label: 'Open your consultation',
+            url: `${appUrl}/consultations/${p.bookingId}`,
+          },
+        }),
+      },
+      inApp: {
+        title: soon ? 'Starting in an hour' : 'Consultation tomorrow',
+        body: `${p.visitName} · ${when}`,
+        link: `/consultations/${p.bookingId}`,
+      },
+    };
+  },
+});
+
+/** "Dr. Dieter is running about 10 minutes late." */
+export const visitRunningLate = defineNotification<BookingPayload>({
+  key: 'consultation.visit_running_late',
+  eventType: 'consultation.visit.running_late.v1',
+  category: null,
+  recipient: member,
+  render: (p, r, { appUrl }) => ({
+    sms: `Reclaim Your Health: ${p.clinician} is running about ${p.runningLateMinutes} minutes late for your ${formatVisitTime(p.startsAt, p.timeZone)} visit. Stay in the waiting room; you'll be let in shortly.`,
+    inApp: {
+      title: `Running about ${p.runningLateMinutes} min late`,
+      body: `${p.clinician} will let you in shortly.`,
+      link: `/consultations/${p.bookingId}/waiting-room`,
+    },
+    email: {
+      subject: `${p.clinician} is running about ${p.runningLateMinutes} minutes late`,
+      ...renderEmail({
+        preheader: "Stay in the waiting room; you'll be let in shortly.",
+        heading: `Running about ${p.runningLateMinutes} minutes late`,
+        paragraphs: [
+          `Hi ${firstName(r.fullName)}, sorry: ${p.clinician} is running about ${p.runningLateMinutes} minutes behind. Your full ${p.minutes} minutes are kept.`,
+        ],
+        button: {
+          label: 'Back to the waiting room',
+          url: `${appUrl}/consultations/${p.bookingId}/waiting-room`,
+        },
+      }),
+    },
+  }),
+});
+
+/** Let in from the waiting room, in case they switched tabs. */
+export const visitAdmitted = defineNotification<BookingPayload>({
+  key: 'consultation.visit_admitted',
+  eventType: 'consultation.visit.admitted.v1',
+  category: null,
+  recipient: member,
+  render: (p) => ({
+    sms: `Reclaim Your Health: ${p.clinician} is ready for you. Join now from your dashboard.`,
+    inApp: {
+      title: `${p.clinician} is ready for you`,
+      body: 'Join the call now.',
+      link: `/consultations/${p.bookingId}/waiting-room`,
+    },
+  }),
+});
+
+/** Never came: offer to rebook (the fee isn't refunded inside 24 hours). */
+export const visitNoShow = defineNotification<BookingPayload>({
+  key: 'consultation.visit_no_show',
+  eventType: 'consultation.visit.no_show.v1',
+  category: null,
+  recipient: member,
+  render: (p, r, { appUrl }) => ({
+    email: {
+      subject: 'We missed you today',
+      ...renderEmail({
+        preheader: 'Book a new time when you are ready.',
+        heading: 'We missed you today',
+        paragraphs: [
+          `Hi ${firstName(r.fullName)}, we didn't see you for your ${p.visitName} on ${formatVisitTime(p.startsAt, p.timeZone)}.`,
+          'If something came up, reply to this email or book a new time. The care team is happy to help.',
+        ],
+        button: { label: 'Book a new time', url: `${appUrl}/book` },
+      }),
+    },
+    inApp: { title: 'We missed you', body: p.visitName, link: '/consultations' },
+  }),
+});
+
+/** They waited, but the call didn't happen: our fault, the care team rebooks. */
+export const visitMissed = defineNotification<BookingPayload>({
+  key: 'consultation.visit_missed',
+  eventType: 'consultation.visit.missed.v1',
+  category: null,
+  recipient: member,
+  render: (p, r) => ({
+    email: {
+      subject: "We're sorry: let's find you a new time",
+      ...renderEmail({
+        preheader: 'The care team will contact you within 1 business day.',
+        heading: "We're sorry",
+        paragraphs: [
+          `Hi ${firstName(r.fullName)}, your ${p.visitName} on ${formatVisitTime(p.startsAt, p.timeZone)} didn't happen, and that's on us.`,
+          "The care team will contact you within 1 business day to book a new time at no cost, or refund you in full if you prefer. You don't need to do anything.",
+        ],
+      }),
+    },
+    inApp: {
+      title: "We're sorry",
+      body: "We'll contact you to book a new time.",
+      link: '/consultations',
+    },
+  }),
+});
+
 export const bookingNotifications = [
   bookingConfirmed,
   bookingConflict,
   bookingCancelled,
+  bookingRescheduled,
+  visitReminder,
+  visitRunningLate,
+  visitAdmitted,
+  visitNoShow,
+  visitMissed,
   guestBooked,
   signInCode,
 ];

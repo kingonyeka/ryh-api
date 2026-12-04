@@ -149,6 +149,22 @@ export const bookingStatus = pgEnum('booking_status', [
   'conflict',
 ]);
 
+/**
+ * A paid visit, from booked to done:
+ *   scheduled → waiting (member checked in, in the waiting room) → admitted (Dr. Dieter let them
+ *   in) → in_progress (both in the call) → completed
+ *   no_show: the member never came; missed: they waited but the call never happened.
+ */
+export const visitState = pgEnum('visit_state', [
+  'scheduled',
+  'waiting',
+  'admitted',
+  'in_progress',
+  'completed',
+  'no_show',
+  'missed',
+]);
+
 export const bookings = pgTable(
   'bookings',
   {
@@ -180,10 +196,29 @@ export const bookings = pgTable(
     confirmedAt: timestamptz('confirmed_at'),
     cancelledAt: timestamptz('cancelled_at'),
     cancelReason: text('cancel_reason'),
+    /** Who cancelled: member, staff, or commerce (refund / unpaid). */
+    cancelledBy: text('cancelled_by'),
+
+    // ── the visit (once confirmed) ──
+    visitState: visitState('visit_state'),
+    /** The Daily room, made the first time someone joins. */
+    roomName: text('room_name'),
+    roomUrl: text('room_url'),
+    checkedInAt: timestamptz('checked_in_at'),
+    admittedAt: timestamptz('admitted_at'),
+    clinicianJoinedAt: timestamptz('clinician_joined_at'),
+    endedAt: timestamptz('ended_at'),
+    /** "Dr. Dieter is running about 10 minutes late." */
+    runningLateMinutes: integer('running_late_minutes'),
+    rescheduleCount: integer('reschedule_count').notNull().default(0),
+    /** Reminders already sent for the current time (cleared on reschedule). */
+    reminderDaySentAt: timestamptz('reminder_day_sent_at'),
+    reminderHourSentAt: timestamptz('reminder_hour_sent_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
+    index('bookings_visit_idx').on(table.status, table.visitState, table.startsAt),
     index('bookings_user_idx').on(table.userId, table.startsAt),
     index('bookings_clinician_time_idx').on(table.clinicianId, table.startsAt),
     index('bookings_order_idx').on(table.orderId),
@@ -213,6 +248,17 @@ export const outboxMessages = pgTable(
   (table) => [index('outbox_messages_unpublished_idx').on(table.createdAt)],
 );
 
+/** "Subscribe in your calendar": one secret feed URL per member (only its hash is kept). */
+export const calendarFeeds = pgTable(
+  'calendar_feeds',
+  {
+    userId: uuid('user_id').primaryKey(),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('calendar_feeds_token_key').on(table.tokenHash)],
+);
+
 export const schema = {
   assessments,
   assessmentAnswers,
@@ -220,6 +266,7 @@ export const schema = {
   availabilityRules,
   timeOff,
   bookings,
+  calendarFeeds,
   processedEvents,
   outboxMessages,
 };

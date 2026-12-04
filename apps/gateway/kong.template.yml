@@ -168,6 +168,8 @@ services:
           - /v1/admin/assessments
           - /v1/admin/bookings
           - /v1/admin/schedule
+          - /v1/admin/visits
+          - /v1/calendar
         strip_path: false
 
   - name: commerce

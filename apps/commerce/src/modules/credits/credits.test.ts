@@ -314,3 +314,28 @@ describe('checkout config', () => {
     });
   });
 });
+
+describe('a cancelled consultation', () => {
+  it('is refunded in full when consultation says so (once)', async () => {
+    const { consultation } = await programAndConsultation();
+    const member = ctx.member();
+    const order = await payConsultation(member, consultation.id);
+    const event = (refund: boolean) => ({
+      id: randomUUID(),
+      type: 'consultation.booking.cancelled.v1',
+      source: 'consultation',
+      occurredAt: new Date().toISOString(),
+      payload: { orderId: order.id, reference: 'BK-ABC123', refund },
+    });
+    expect(await ctx.services.events.handle(event(false))).toBe('ignored');
+    const cancel = event(true);
+    expect(await ctx.services.events.handle(cancel)).toBe('handled');
+    expect(await ctx.services.events.handle(cancel)).toBe('duplicate');
+    const refunded = await ctx.services.orders.get(member.id, order.id);
+    expect(refunded).toMatchObject({ status: 'refunded', amountRefunded: 14900 });
+    // A second cancel event (say, from staff) finds nothing left to refund.
+    expect(await ctx.services.events.handle(event(true))).toBe('ignored');
+    // The credit it earned is gone.
+    expect((await request(app).get('/v1/credits').set(member.headers)).body.credits).toEqual([]);
+  });
+});

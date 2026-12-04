@@ -1,6 +1,7 @@
 import type { Logger } from '@ryh/logger';
 import type { AssessmentService } from '../assessment/assessment.service';
 import type { BookingService } from '../booking/booking.service';
+import type { VisitService } from '../visits/visit.service';
 
 /** Background housekeeping, every JOBS_INTERVAL_MS: expire holds, clean up guest data. */
 export class ConsultationJobs {
@@ -12,6 +13,7 @@ export class ConsultationJobs {
     private readonly bookings: BookingService,
     private readonly logger: Logger,
     private readonly intervalMs: number,
+    private readonly visits?: VisitService,
   ) {}
 
   start() {
@@ -30,8 +32,22 @@ export class ConsultationJobs {
 
   async runOnce(now = new Date()) {
     const expiredHolds = await this.bookings.expireHolds(now);
-    const result = { ...(await this.assessments.cleanUp(now)), expiredHolds };
-    if (result.deletedGuestAssessments + result.emptiedEvents + expiredHolds > 0) {
+    const reminders = (await this.visits?.sendReminders(now)) ?? 0;
+    const closedVisits = (await this.visits?.closeOld(now)) ?? 0;
+    const result = {
+      ...(await this.assessments.cleanUp(now)),
+      expiredHolds,
+      reminders,
+      closedVisits,
+    };
+    if (
+      result.deletedGuestAssessments +
+        result.emptiedEvents +
+        expiredHolds +
+        reminders +
+        closedVisits >
+      0
+    ) {
       this.logger.info(result, 'Consultation clean-up ran');
     }
     return result;

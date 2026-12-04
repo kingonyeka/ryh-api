@@ -32,3 +32,32 @@ wait_for_status() {
   done
   return 1
 }
+
+# free_slot_after HOURS VISIT_TYPE [N] → the Nth free start time at least HOURS from now (2 weeks)
+free_slot_after() {
+  call GET "/v1/consultations/availability?visitType=$2&days=14" >/dev/null
+  printf '%s' "$BODY" | node -e '
+    let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+      const after = Date.now() + Number(process.argv[1]) * 3600e3;
+      const free = JSON.parse(s).days.flatMap((d) => d.slots)
+        .filter((x) => x.available && Date.parse(x.startsAt) > after);
+      process.stdout.write(free[Number(process.argv[2]) - 1]?.startsAt ?? "");
+    });' "$1" "${3:-1}"
+}
+
+# book_and_pay VISIT_TYPE STARTS_AT NAME EMAIL PHONE → BOOKING, ORDER (signed in, test checkout)
+book_and_pay() {
+  call POST /v1/bookings "{\"visitType\":\"$1\",\"startsAt\":\"$2\",\"timeZone\":\"Africa/Lagos\"}" >/dev/null
+  BOOKING="$(json booking.id)"
+  call PUT "/v1/bookings/$BOOKING/details" "{\"fullName\":\"$3\",\"email\":\"$4\",\"phone\":\"$5\"}" >/dev/null
+  local metadata product
+  metadata="$(json checkout.metadata)"
+  product="$(product_id "$(json checkout.productSlug)")"
+  with_key "$(new_key)" POST /v1/checkout "{\"currency\":\"USD\",\"items\":[{\"productId\":\"$product\",\"metadata\":$metadata}]}" >/dev/null
+  ORDER="$(json order.id)"
+  local url
+  url="$(json payment.checkoutUrl)"
+  fake_payments_on "$url"
+  press "$url" pay >/dev/null
+  wait_for_status "/v1/bookings/$BOOKING" status confirmed
+}

@@ -38,9 +38,25 @@ export interface BookingAccess {
   asStaff?: boolean;
 }
 
+export interface VisitPolicy {
+  /** No reschedule or refund inside this many hours (staff can override). */
+  changeCutoffHours: number;
+  /** Each booking can be moved this many times by the member. */
+  maxReschedules: number;
+  /** The waiting room opens this many minutes before. */
+  checkInMinutes: number;
+}
+
+export const DEFAULT_POLICY: VisitPolicy = {
+  changeCutoffHours: 24,
+  maxReschedules: 2,
+  checkInMinutes: 15,
+};
+
 export interface BookingSettings {
   /** "We're holding this time for you for 10 minutes." */
   holdMinutes: number;
+  policy?: VisitPolicy | undefined;
 }
 
 /** The part of a commerce.order.* event that consultation reads. */
@@ -165,7 +181,39 @@ export class BookingService {
       confirmedAt: row.confirmedAt,
       cancelledAt: row.cancelledAt,
       cancelReason: row.cancelReason,
+      /** The visit, once paid: where it stands, and what the member may still do. */
+      visit:
+        row.status === 'confirmed' && row.visitState
+          ? {
+              state: row.visitState,
+              runningLateMinutes: row.runningLateMinutes,
+              rescheduleCount: row.rescheduleCount,
+              ...this.policy(row),
+            }
+          : null,
       createdAt: row.createdAt,
+    };
+  }
+
+  /**
+   * What the member can do now: reschedule or cancel (with a refund) until 24 hours before;
+   * check in from 15 minutes before until the end.
+   */
+  policy(row: Booking, now = Date.now()) {
+    const p = this.settings.policy ?? DEFAULT_POLICY;
+    const changeBy = new Date(row.startsAt.getTime() - p.changeCutoffHours * 3_600_000);
+    const checkInFrom = new Date(row.startsAt.getTime() - p.checkInMinutes * 60_000);
+    const open = row.status === 'confirmed' && row.visitState === 'scheduled';
+    return {
+      changeBy,
+      canReschedule: open && now < changeBy.getTime() && row.rescheduleCount < p.maxReschedules,
+      canCancel: open && now < changeBy.getTime(),
+      checkInFrom,
+      canCheckIn:
+        row.status === 'confirmed' &&
+        (row.visitState === 'scheduled' || row.visitState === 'waiting') &&
+        now >= checkInFrom.getTime() &&
+        now < row.endsAt.getTime(),
     };
   }
 
@@ -390,6 +438,7 @@ export class BookingService {
           fullName: row.fullName ?? event.guest?.fullName ?? null,
           phone: row.phone ?? event.guest?.phone ?? null,
           confirmedAt: new Date(),
+          visitState: 'scheduled' as const,
           holdExpiresAt: null,
           cancelledAt: null,
           cancelReason: null,
@@ -446,6 +495,7 @@ export class BookingService {
             status: 'cancelled',
             cancelledAt: new Date(),
             cancelReason: reason,
+            cancelledBy: 'commerce',
             holdExpiresAt: null,
           })
           .where(eq(bookings.id, row.id))
@@ -487,7 +537,7 @@ export class BookingService {
       .where(and(eq(assessments.id, assessmentId), isNull(assessments.userId)));
   }
 
-  private async eventPayload(row: Booking, event?: OrderEvent) {
+  async eventPayload(row: Booking, event?: OrderEvent) {
     const type = VISIT_TYPES[row.visitType as VisitTypeKey];
     const clinician = await this.db.query.clinicians.findFirst({
       where: eq(clinicians.id, row.clinicianId),
@@ -513,6 +563,8 @@ export class BookingService {
       amount: event?.total ?? null,
       currency: event?.currency ?? null,
       assessmentId: row.assessmentId,
+      /** Calendar invites: bumped on every reschedule so calendars replace the old one. */
+      sequence: row.rescheduleCount,
     };
   }
 
