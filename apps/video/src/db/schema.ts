@@ -23,10 +23,18 @@ const updatedAt = () =>
 export const videoTier = pgEnum('video_tier', ['free', 'premium']);
 
 /**
- * draft: being prepared by staff · processing: the video provider is encoding it ·
- * published: in the catalog · archived: hidden, but people who bought it keep access.
+ * draft: being prepared by staff (no file yet) · processing: uploading to / encoding on Vimeo ·
+ * ready: encoded, not yet in the catalog · failed: Vimeo couldn't process the file (upload again)
+ * · published: in the catalog · archived: hidden, but people who bought it keep access.
  */
-export const videoStatus = pgEnum('video_status', ['draft', 'processing', 'published', 'archived']);
+export const videoStatus = pgEnum('video_status', [
+  'draft',
+  'processing',
+  'ready',
+  'failed',
+  'published',
+  'archived',
+]);
 
 /** How a member got a premium video. */
 export const entitlementSource = pgEnum('entitlement_source', ['purchase', 'grant']);
@@ -49,9 +57,13 @@ export const videos = pgTable(
     durationSeconds: integer('duration_seconds'),
     /** Public thumbnail image URL. */
     thumbnailUrl: text('thumbnail_url'),
-    /** The video provider's IDs (provider not chosen yet: Mux or Cloudflare Stream). */
+    /** Vimeo's video ID (e.g. "1029384756"). */
     providerAssetId: text('provider_asset_id'),
+    /** Vimeo's player URL for this video (player_embed_url, with its privacy hash if any). */
     providerPlaybackId: text('provider_playback_id'),
+    /** Why Vimeo couldn't process it (status failed). */
+    processingError: text('processing_error'),
+    archivedAt: timestamptz('archived_at'),
     /** Catalog order, smallest first. */
     sortOrder: integer('sort_order').notNull().default(0),
     publishedAt: timestamptz('published_at'),
@@ -72,8 +84,11 @@ export const videoEntitlements = pgTable(
   'video_entitlements',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** identity's user ID (no foreign key: users live in identity's database). */
-    userId: uuid('user_id').notNull(),
+    /**
+     * identity's user ID (no foreign key: users live in identity's database). Null while a
+     * guest's order waits for their account (identity.guest.provisioned fills it in).
+     */
+    userId: uuid('user_id'),
     videoId: uuid('video_id')
       .notNull()
       .references(() => videos.id, { onDelete: 'cascade' }),
