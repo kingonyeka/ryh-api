@@ -46,7 +46,7 @@ The client web app and the admin web app are separate frontends that only ever t
 | consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed            |
 | consultation — reports        | ✅ Transcript (Daily, with consent) → Claude Haiku 5.5 draft → Dr. Dieter reviews, completes 12 of 12, publishes; PDF |
 | learning, platform            | ⏳ Planned                                                                                                            |
-| Render staging                | ✅ Live: identity, comms, commerce, consultation, Kong; emails via Resend, SMS in logs                                |
+| Render staging                | ✅ Live: identity, comms, commerce, consultation, video, Kong; emails via Resend, SMS in logs                         |
 | Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                                     |
 
 ---
@@ -136,7 +136,7 @@ The main ideas:
 | Service          | Port | Owns                                                                                          |
 | ---------------- | ---- | --------------------------------------------------------------------------------------------- |
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
-| **consultation** | 3002 | The health assessment and profile; later bookings, visits, calls, reports, messages           |
+| **consultation** | 3002 | The health assessment and profile, bookings, visits and calls, reports; later messages        |
 | **commerce**     | 3003 | Products and prices, checkout, payments (Stripe, Paystack), installments, orders, refunds     |
 | **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
@@ -503,6 +503,50 @@ sequenceDiagram
 
 _Members skip the identity steps and get "You're booked" with the invite. The booking ID travels
 as checkout item `metadata` and comes back in the event's `lines`._
+
+### ✅ The consultation call (visit)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (member)
+  participant CA as consultation
+  participant DR as Dr. Dieter (admin app)
+  participant D as Daily.co
+  participant MQ as RabbitMQ
+  participant CM as comms
+  CA-->>MQ: reminders (a day and an hour before)
+  MQ->>CM: reminder email and SMS
+  B->>CA: POST /v1/bookings/:id/visit/check-in (from 15 min before, with transcript consent)
+  DR->>CA: POST /v1/admin/visits/:id/join, then /admit
+  CA-->>MQ: consultation.visit.admitted.v1 (comms: "Dr. Dieter is ready for you")
+  B->>CA: POST /v1/bookings/:id/visit/join → private room + meeting token
+  B->>D: the call
+  DR->>CA: POST /v1/admin/visits/:id/complete (or /no-show)
+```
+
+_Reschedule (`POST /v1/bookings/:id/reschedule`, up to 2 times) and cancel (`POST /v1/bookings/:id/cancel`, which commerce refunds) close 24 h before the visit. Dr. Dieter can send "running late". `GET /v1/calendar/:token` is a calendar feed._
+
+### ✅ After the call: the report
+
+```mermaid
+sequenceDiagram
+  participant D as Daily.co
+  participant CA as consultation
+  participant AI as Claude Haiku 5.5
+  participant DR as Dr. Dieter (admin app)
+  participant MQ as RabbitMQ
+  participant CM as comms
+  participant B as Browser (member)
+  D->>CA: POST /v1/webhooks/daily (transcript ready, only with consent)
+  CA->>AI: draft the report (in the background, up to 3 tries)
+  DR->>CA: GET /v1/admin/visits/:id/report, then edit and record the call answers (12 of 12)
+  DR->>CA: POST /v1/admin/visits/:id/report/publish
+  CA-->>MQ: consultation.report.published.v1
+  MQ->>CM: "Your report is ready" (no health details)
+  B->>CA: GET /v1/reports/:id, /pdf
+```
+
+_Without consent there is no transcript: Dr. Dieter adds his notes and the draft uses those. Transcripts are deleted 90 days after publishing (`TRANSCRIPT_RETENTION_DAYS`)._
 
 ### ✅ Buy and watch a premium video
 
