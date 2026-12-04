@@ -25,6 +25,17 @@ envVarGroups:
       - key: GATEWAY_SECRET
         generateValue: true
 
+  # Monitoring settings that aren't secret (docs/observability.md). The secrets are set on each
+  # service in the dashboard (sync: false below): an environment group can't hold them.
+  - name: ryh-observability
+    envVars:
+      - key: DEPLOY_ENV
+        value: staging
+      - key: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: http/protobuf
+      - key: POSTHOG_HOST
+        value: https://eu.i.posthog.com
+
 databases:
   - name: ryh-postgres
     databaseName: identity
@@ -102,6 +113,16 @@ services:
       - key: BOOTSTRAP_ADMIN_NAME
         sync: false
       - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
       - key: CORS_VIA_GATEWAY
         value: 'true'
       # The frontend and API are on different sites for now, so the cookie must be SameSite=none.
@@ -200,6 +221,16 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
       - key: CORS_VIA_GATEWAY
         value: 'true'
 
@@ -267,6 +298,16 @@ services:
       - key: VIMEO_EMBED_DOMAINS
         value: ryh-client.onrender.com
       - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
       - key: CORS_VIA_GATEWAY
         value: 'true'
 
@@ -331,6 +372,16 @@ services:
       - key: SEED_SAMPLE_PRODUCTS
         value: 'true'
       - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
       - key: CORS_VIA_GATEWAY
         value: 'true'
       # The test checkout page until Stripe / Paystack test keys are added. To switch: set
@@ -405,6 +456,14 @@ services:
       - key: APP_URL
         value: https://ryh-client.onrender.com
       - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
       - key: CORS_VIA_GATEWAY
         value: 'true'
       # Email through Resend (free plan blocks SMTP, Resend uses HTTPS). Key: set in the dashboard.
@@ -451,6 +510,12 @@ services:
       - key: VIDEO_URL
         value: https://ryh-video.onrender.com
       - fromGroup: ryh-shared
+      # Tracing at the edge (docs/observability.md): the same Grafana values as the services.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
       # Fit Kong into the free instance's 512 MB.
       - key: KONG_NGINX_WORKER_PROCESSES
         value: '1'

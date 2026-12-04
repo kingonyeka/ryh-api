@@ -1,6 +1,9 @@
+// Must stay the first import: monitoring has to start before anything else loads.
+import './instrument';
 import { ensureDatabaseExists, runMigrations } from '@ryh/db';
 import { connectEventBus } from '@ryh/events';
 import { startServer } from '@ryh/http';
+import { reportFatalError, shutdownObservability } from '@ryh/observability';
 import { createApp } from './app';
 import { SUBSCRIBED_EVENTS } from './catalog';
 import { loadCommsConfig } from './config';
@@ -50,11 +53,12 @@ async function main() {
       await dispatcher.stop();
       await bus.close();
       await database.close();
+      await shutdownObservability();
     },
   });
 }
 
 main().catch((err: unknown) => {
   process.stderr.write(`comms failed to start: ${String(err)}\n`);
-  process.exit(1);
+  void reportFatalError(err).finally(() => process.exit(1));
 });

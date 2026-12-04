@@ -1,7 +1,7 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-import type { Logger } from '@ryh/logger';
+import { scrubUrl, type Logger } from '@ryh/logger';
 import { requestId } from './request-id';
 
 export interface BaseAppOptions {
@@ -38,6 +38,11 @@ export function createBaseApp({ logger, bodyLimit = '100kb' }: BaseAppOptions): 
       logger,
       genReqId: (req) => (req as express.Request).id,
       autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
+      // Never log the private calendar link or search terms (often emails).
+      serializers: {
+        req: (req: { url?: unknown }) =>
+          typeof req.url === 'string' ? Object.assign(req, { url: scrubUrl(req.url) }) : req,
+      },
     }),
   );
   // The raw bytes are kept too: payment providers sign the exact body they send.

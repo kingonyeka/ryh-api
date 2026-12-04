@@ -1,3 +1,4 @@
+import { withTraceContext } from '@ryh/events';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { outboxMessages, type ConsultationSchema } from '../db/schema';
 import type { ConsultationEventType } from './events';
@@ -14,5 +15,6 @@ export async function enqueueEvent(
   type: ConsultationEventType,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  await db.insert(outboxMessages).values({ type, payload });
+  // The trace of the request goes with the event (see @ryh/events withTraceContext).
+  await db.insert(outboxMessages).values({ type, payload: withTraceContext(payload) });
 }

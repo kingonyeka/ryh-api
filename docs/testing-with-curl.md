@@ -88,6 +88,7 @@ bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 | `27-visits.sh`                   | Waiting room, reschedule, cancel, calendar                  |
 | `28-reports.sh`                  | Call → AI draft → publish → PDF (local)                     |
 | `29-videos.sh`                   | Free and premium videos, progress (local)                   |
+| `30-observability.sh`            | Monitoring: traces, logs, metrics, errors, analytics        |
 
 They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
 codes and links from Mailpit by themselves, print every request as a curl command, and put the

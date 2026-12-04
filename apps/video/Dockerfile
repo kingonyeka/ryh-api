@@ -24,6 +24,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/events/package.json packages/events/
 COPY packages/http/package.json packages/http/
 COPY packages/logger/package.json packages/logger/
+COPY packages/observability/package.json packages/observability/
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@ryh/video..."
 
 # ── 3. runtime: the small image that actually runs ──
@@ -38,6 +39,7 @@ COPY --from=build --chown=node:node /repo/packages/db/dist packages/db/dist
 COPY --from=build --chown=node:node /repo/packages/events/dist packages/events/dist
 COPY --from=build --chown=node:node /repo/packages/http/dist packages/http/dist
 COPY --from=build --chown=node:node /repo/packages/logger/dist packages/logger/dist
+COPY --from=build --chown=node:node /repo/packages/observability/dist packages/observability/dist
 COPY --from=build --chown=node:node /repo/apps/video/dist apps/video/dist
 COPY --from=build --chown=node:node /repo/apps/video/drizzle apps/video/drizzle
 

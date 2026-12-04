@@ -1,6 +1,9 @@
+// Must stay the first import: monitoring has to start before anything else loads.
+import './instrument';
 import { ensureDatabaseExists, runMigrations } from '@ryh/db';
 import { connectEventBus, createWaker, OutboxRelay } from '@ryh/events';
 import { startServer } from '@ryh/http';
+import { productAnalytics, reportFatalError, shutdownObservability } from '@ryh/observability';
 import { createApp, createServices } from './app';
 import { loadConsultationConfig } from './config';
 import { createContainer } from './container';
@@ -38,6 +41,7 @@ async function main() {
       logger,
       source: 'consultation',
       onPublished: wake,
+      onEvent: productAnalytics().track,
     });
   relay?.start();
   if (!bus) logger.warn('RABBITMQ_URL is not set: events stay in the outbox until it is');
@@ -67,6 +71,7 @@ async function main() {
       await relay?.stop();
       await bus?.close();
       await database.close();
+      await shutdownObservability();
     },
   });
 }
@@ -74,5 +79,5 @@ async function main() {
 main().catch((err: unknown) => {
   const details = err instanceof AggregateError ? ` (${err.errors.map(String).join('; ')})` : '';
   process.stderr.write(`consultation failed to start: ${String(err)}${details}\n`);
-  process.exit(1);
+  void reportFatalError(err).finally(() => process.exit(1));
 });
