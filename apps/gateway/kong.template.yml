@@ -1,5 +1,5 @@
 # Kong declarative configuration (DB-less): every route and plugin the gateway has.
-# The IDENTITY_URL, VIDEO_URL, COMMS_URL, COMMERCE_URL, CORS_ORIGINS and GATEWAY_SECRET placeholders are filled in by docker-entrypoint.sh,
+# The IDENTITY_URL, VIDEO_URL, COACHING_URL, COMMS_URL, COMMERCE_URL, CORS_ORIGINS and GATEWAY_SECRET placeholders are filled in by docker-entrypoint.sh,
 # so the same file works locally and on Render.
 _format_version: '3.0'
 
@@ -104,6 +104,51 @@ services:
         paths:
           - /v1/videos
           - /v1/admin/videos
+        strip_path: false
+
+  - name: coaching
+    url: ${COACHING_URL}
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 30000
+    retries: 0
+    plugins:
+      - name: request-transformer
+        config:
+          remove:
+            headers: [X-Gateway-Secret]
+          add:
+            headers: ['X-Gateway-Secret:${GATEWAY_SECRET}']
+    routes:
+      # File uploads (assignment files, resources, templates, slides): up to 10 MB plus form
+      # overhead instead of the global 1 MB. Regex paths win over the plain prefix below.
+      - name: coaching-uploads
+        paths:
+          - '~/v1/coaching/enrolments/[^/]+/assignments/[0-9]+/files$'
+          - '~/v1/admin/coaching/program/weeks/[0-9]+/(resources|assignment/template)$'
+          - '~/v1/admin/coaching/sessions/[^/]+/slides$'
+        methods: [POST]
+        strip_path: false
+        plugins:
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 11
+              size_unit: megabytes
+              require_content_length: false
+          - name: rate-limiting
+            config:
+              minute: 20
+              hour: 200
+              limit_by: ip
+              policy: local
+              error_code: 429
+              error_message: Too many uploads. Please wait a moment and try again.
+      # The 12-week program: sign-up, classes, replays, assignments, quizzes, calendar, waitlist,
+      # and the admin app's coaching screens.
+      - name: coaching
+        paths:
+          - /v1/coaching
+          - /v1/admin/coaching
         strip_path: false
 
   - name: comms

@@ -8,6 +8,7 @@ set -eu
 # Services that aren't deployed everywhere yet get an address that never answers, so Kong still
 # starts; their routes reply 502/503 until the real URL is set.
 : "${VIDEO_URL:=http://video.invalid}"
+: "${COACHING_URL:=http://coaching.invalid}"
 : "${COMMS_URL:=http://comms.invalid}"
 : "${COMMERCE_URL:=http://commerce.invalid}"
 : "${CONSULTATION_URL:=http://consultation.invalid}"
@@ -25,6 +26,7 @@ origins=$(printf '%s' "$CORS_ORIGINS" | tr -d " '" | sed "s/,/', '/g")
 
 sed -e "s|\${IDENTITY_URL}|${IDENTITY_URL}|g" \
   -e "s|\${VIDEO_URL}|${VIDEO_URL}|g" \
+  -e "s|\${COACHING_URL}|${COACHING_URL}|g" \
   -e "s|\${COMMS_URL}|${COMMS_URL}|g" \
   -e "s|\${COMMERCE_URL}|${COMMERCE_URL}|g" \
   -e "s|\${CONSULTATION_URL}|${CONSULTATION_URL}|g" \

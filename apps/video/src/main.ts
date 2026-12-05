@@ -50,13 +50,15 @@ async function main() {
   const services = createServices(container);
   services.jobs.start();
 
-  // Events in: purchases and refunds (commerce), guests' new accounts (identity).
+  // Events in: purchases and refunds (commerce), guests' new accounts (identity), class
+  // recordings (coaching).
   if (bus) {
     await bus.subscribe({
       queue: 'video.events',
       eventTypes: Object.values(ConsumedEvents),
       handler: async (event) => {
-        await services.entitlements.handle(event);
+        if (event.type === ConsumedEvents.replayRecorded) await services.replays.handle(event);
+        else await services.entitlements.handle(event);
       },
     });
   }

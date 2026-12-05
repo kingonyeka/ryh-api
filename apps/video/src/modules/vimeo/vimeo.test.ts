@@ -27,6 +27,25 @@ const PRIVACY = {
 };
 
 describe('Vimeo', () => {
+  it('pull import: Vimeo fetches a class recording from a link, privately', async () => {
+    const http = fakeFetch([201, { uri: '/videos/555666777' }], [204, null]);
+    const vimeo = new VimeoProvider('tok', ['app.reclaim.test'], http.fn);
+    expect(
+      await vimeo.importFromUrl({
+        name: 'Week 1',
+        description: 'Live class replay',
+        link: 'https://dl/rec.mp4',
+      }),
+    ).toEqual({ id: '555666777' });
+    expect(http.body(0)).toMatchObject({
+      upload: { approach: 'pull', link: 'https://dl/rec.mp4' },
+      privacy: PRIVACY,
+    });
+    expect(http.calls[1]!.url).toBe(
+      'https://api.vimeo.com/videos/555666777/privacy/domains/app.reclaim.test',
+    );
+  });
+
   it('upload: a hidden video locked to our domains, with a tus link', async () => {
     const http = fakeFetch(
       [

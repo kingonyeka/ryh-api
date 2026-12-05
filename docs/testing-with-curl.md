@@ -89,6 +89,10 @@ bash scripts/e2e/run-all.sh 05 09      # some flows (by number)
 | `28-reports.sh`                  | Call → AI draft → publish → PDF (local)                     |
 | `29-videos.sh`                   | Free and premium videos, progress (local)                   |
 | `30-observability.sh`            | Monitoring: traces, logs, metrics, errors, analytics        |
+| `31-coaching-signup.sh`          | 12-week program: hold a place, pay (full / 3), waitlist     |
+| `32-coaching-classes.sh`         | Live class, rating, recording → replay, move/cancel (local) |
+| `33-coaching-coursework.sh`      | Assignment, upload, Dr. Dieter's feedback, quiz (local)     |
+| `34-coaching-admin.sh`           | Program editor, cohorts, enrol by hand, pause (local)       |
 
 They sign in as **Lee Owonikoko, techillionaire@gmail.com** (signing up first if needed), read
 codes and links from Mailpit by themselves, print every request as a curl command, and put the
@@ -482,6 +486,46 @@ curl "$API/v1/reports" -H "Authorization: Bearer $TOKEN"                        
 
 Dr. Dieter's hours (staff): `GET` / `PUT $API/v1/admin/schedule`, time off with
 `POST $API/v1/admin/schedule/time-off '{"startsAt":"…","endsAt":"…","reason":"…"}'`.
+
+### The 12-week program (coaching)
+
+```bash
+curl "$API/v1/coaching/program"                                   # landing page (anyone)
+curl "$API/v1/coaching/cohorts"                                   # "Pick your start date"
+COHORT=paste-a-cohort-id
+
+# Hold a place (15 minutes), then pay with the hold's "checkout" (see Payments below)
+curl -X POST "$API/v1/coaching/cohorts/$COHORT/holds" -H "Authorization: Bearer $TOKEN"
+# → {"holdId":"…","checkout":{"productSlug":"12-week-reset","metadata":{"coachingHoldId":"…","cohortId":"…"}}}
+curl -X POST "$API/v1/checkout" -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" -H 'Content-Type: application/json' \
+  -d '{"country":"US","installments":3,"items":[{"productId":"PRODUCT_ID","metadata":{"coachingHoldId":"HOLD_ID","cohortId":"COHORT_ID"}}]}'
+curl -X POST "$API/v1/dev/checkout/PAY-XXXXXXXXXXXX/pay"         # test checkout page: Pay
+
+curl "$API/v1/coaching/me" -H "Authorization: Bearer $TOKEN"      # → enrolments[0].id
+E=paste-the-enrolment-id
+curl "$API/v1/coaching/enrolments/$E" -H "Authorization: Bearer $TOKEN"            # dashboard
+curl "$API/v1/coaching/enrolments/$E/schedule" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$API/v1/coaching/calendar" -H "Authorization: Bearer $TOKEN"         # calendar links
+
+# A class (from 10 minutes before)
+curl "$API/v1/coaching/sessions/SESSION_ID" -H "Authorization: Bearer $TOKEN"      # lobby
+curl -X POST "$API/v1/coaching/sessions/SESSION_ID/join" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$API/v1/coaching/sessions/SESSION_ID/replay" -H "Authorization: Bearer $TOKEN"
+
+# Week 1's assignment (after the class) and quiz
+curl -X PUT "$API/v1/coaching/enrolments/$E/assignments/1" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"answers":{"q1":"Around 9 pm"}}'
+curl -X POST "$API/v1/coaching/enrolments/$E/assignments/1/files" -H "Authorization: Bearer $TOKEN" \
+  -F "file=@log.pdf;type=application/pdf"
+curl -X POST "$API/v1/coaching/enrolments/$E/assignments/1/submit" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$API/v1/coaching/enrolments/$E/quizzes/1/attempts" -H "Authorization: Bearer $TOKEN"
+```
+
+Staff (cohorts, moving a class, Dr. Dieter's host link, reviews) are in
+[`api-reference.md`](api-reference.md#admin-app-coaching-staff); the scripts `31`–`34` run every
+flow. Locally a class can only be joined near its time: `32-coaching-classes.sh` moves week 1 to
+now through the admin API.
 
 ### Payments (commerce)
 

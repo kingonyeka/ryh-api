@@ -30,6 +30,7 @@ file grows with each service.
    - [Admin app: team, roles and members](#admin-app-team-roles-and-members)
    - [Health assessment (consultation)](#health-assessment-consultation)
    - [Payments (commerce)](#payments-commerce)
+   - [The 12-week program (coaching)](#the-12-week-program-coaching)
    - [System](#system)
 6. [Error codes](#error-codes)
 7. [Open questions for frontend](#open-questions-for-frontend)
@@ -254,66 +255,77 @@ message under its input:
 
 ## Screens → endpoints
 
-| Screen                                                         | Endpoint(s)                                                       |
-| -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                          |
-| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                                   |
-| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                                   |
-| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details         |
-| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                                 |
-| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)              |
-| Log in                                                         | `POST /v1/auth/login`                                             |
-| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`                      |
-| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                        |
-| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                           |
-| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                        |
-| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                                 |
-| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                                   |
-| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                              |
-| "This link has expired"                                        | `410 reset_link_expired` from check or reset                      |
-| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                                    |
-| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                            |
-| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                             |
-| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`                    |
-| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                              |
-| Log out                                                        | `POST /v1/auth/logout`                                            |
-| Profile & settings → Profile                                   | `GET /v1/account/me`, `PATCH /v1/account/profile`                 |
-| Update your profile photo (Save / Remove / Undo)               | `PUT` / `DELETE /v1/account/photo`, `POST …/photo/undo`           |
-| Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`                |
-| Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences`     |
-| Profile & settings → Security                                  | `POST /v1/account/password`                                       |
-| Assessment intro → "Start assessment"                          | `POST /v1/assessments` (guests keep `guestToken`)                 |
-| Question 1–6 ("Saved"), "Skip", "Prefer not to say"            | `PUT /v1/assessments/:id/answers/:key`                            |
-| "Review your answers" / "Edit"                                 | `GET /v1/assessments/:id`, then `PUT …/answers/:key`              |
-| "Submit answers" → "Building your profile"                     | `POST /v1/assessments/:id/submit`                                 |
-| "Here's your Metabolic-Weight Profile"                         | `GET /v1/assessments/:id/profile`                                 |
-| "Download PDF" / "Email my profile"                            | `GET …/profile/pdf` / `POST …/profile/email`                      |
-| Dashboard "Your assessment profile"                            | `GET /v1/assessments/latest`                                      |
-| Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`, `GET /v1/checkout/quote`                |
-| "Your consultation fee is credited"                            | `GET /v1/credits`, `credit` in the quote                          |
-| "Pay" button                                                   | `POST /v1/checkout` → mount `clientSecret` or go to `checkoutUrl` |
-| "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`             |
-| "Payment didn't go through · Try again"                        | `POST /v1/orders/:id/installments/1/pay`                          |
-| My orders / Billing history                                    | `GET /v1/orders`                                                  |
-| Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`                |
-| "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`                  |
-| Book · "Choose your consultation"                              | `GET /v1/consultations/types`                                     |
-| Book · calendar and times, "Next available"                    | `GET /v1/consultations/availability`                              |
-| Picking a time ("Held for 10:00")                              | `POST /v1/bookings` (guests keep `guestToken`)                    |
-| "That time was just booked"                                    | `409 slot_taken` → `nextAvailable`                                |
-| "Change" (time)                                                | `PATCH /v1/bookings/:id`                                          |
-| Book · "Your details"                                          | `PUT /v1/bookings/:id/details`                                    |
-| Book · Pay                                                     | `POST /v1/checkout` with the booking's `checkout` payload         |
-| "You're booked"                                                | `GET /v1/bookings/:id` until `status: confirmed`                  |
-| Email link "Sign in securely" (`/auth/booking-link?token=…`)   | `POST /v1/auth/booking-link`                                      |
-| "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                               |
-| Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                              |
-| Dashboard "Your next consultation"                             | `GET /v1/bookings`                                                |
-| "Reschedule" / "Cancel"                                        | `POST /v1/bookings/:id/reschedule` / `…/cancel`                   |
-| "Add to calendar" (subscribe)                                  | `POST /v1/bookings/calendar-feed`                                 |
-| Waiting room ("Dr. Dieter will let you in")                    | `GET /v1/bookings/:id/visit`, `POST …/visit/check-in`             |
-| In call                                                        | `POST /v1/bookings/:id/visit/join` → Daily                        |
-| Reports list · report · "Share"                                | `GET /v1/reports`, `GET /v1/reports/:id`, `…/pdf`                 |
+| Screen                                                         | Endpoint(s)                                                                      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Sign up · Step 1 "Your details"                                | `POST /v1/auth/register`                                                         |
+| Sign up · Step 2 "Verify it's you"                             | `POST /v1/auth/register/verify`                                                  |
+| "Didn't get it? Resend code"                                   | `POST /v1/auth/register/resend`                                                  |
+| "Wrong email or number? Go back and edit"                      | `POST /v1/auth/register` again with the corrected details                        |
+| Sign up · Step 3 "Create a password"                           | `POST /v1/auth/register/complete`                                                |
+| "You're all set"                                               | (shown after a `201` from complete, Google or Apple)                             |
+| Log in                                                         | `POST /v1/auth/login`                                                            |
+| "Wrong password · N tries left"                                | `401 invalid_password` → `attemptsRemaining`                                     |
+| "Log-in paused for 15 minutes"                                 | `423 account_locked` → `retryAfterSeconds`                                       |
+| "We couldn't find that account"                                | `404 account_not_found` → `maskedEmail`                                          |
+| "Email me a sign-in link" / "Check your inbox" / "Resend link" | `POST /v1/auth/magic-link`                                                       |
+| Sign-in link landing page (`/auth/sign-in-link?token=…`)       | `POST /v1/auth/magic-link/verify`                                                |
+| "Reset your password" / "Send a new reset link"                | `POST /v1/auth/password/forgot`                                                  |
+| Reset link landing page (`/auth/reset-password?token=…`)       | `POST /v1/auth/password/reset/check`                                             |
+| "This link has expired"                                        | `410 reset_link_expired` from check or reset                                     |
+| "Choose a new password" → "Update password"                    | `POST /v1/auth/password/reset`                                                   |
+| "Continue with Google" / "Sign up with Google"                 | `POST /v1/auth/google`                                                           |
+| "Continue with Apple" / "Sign up with Apple"                   | `POST /v1/auth/apple`                                                            |
+| App start / page reload                                        | `POST /v1/auth/refresh` → `GET /v1/account/me`                                   |
+| Dashboard "Welcome, Tolu"                                      | `GET /v1/account/me`                                                             |
+| Log out                                                        | `POST /v1/auth/logout`                                                           |
+| Profile & settings → Profile                                   | `GET /v1/account/me`, `PATCH /v1/account/profile`                                |
+| Update your profile photo (Save / Remove / Undo)               | `PUT` / `DELETE /v1/account/photo`, `POST …/photo/undo`                          |
+| Change email or mobile number                                  | `POST /v1/account/email/change` → `…/email/verify`                               |
+| Profile & settings → Notifications                             | `GET` / `PUT` / `DELETE /v1/account/notification-preferences`                    |
+| Profile & settings → Security                                  | `POST /v1/account/password`                                                      |
+| Assessment intro → "Start assessment"                          | `POST /v1/assessments` (guests keep `guestToken`)                                |
+| Question 1–6 ("Saved"), "Skip", "Prefer not to say"            | `PUT /v1/assessments/:id/answers/:key`                                           |
+| "Review your answers" / "Edit"                                 | `GET /v1/assessments/:id`, then `PUT …/answers/:key`                             |
+| "Submit answers" → "Building your profile"                     | `POST /v1/assessments/:id/submit`                                                |
+| "Here's your Metabolic-Weight Profile"                         | `GET /v1/assessments/:id/profile`                                                |
+| "Download PDF" / "Email my profile"                            | `GET …/profile/pdf` / `POST …/profile/email`                                     |
+| Dashboard "Your assessment profile"                            | `GET /v1/assessments/latest`                                                     |
+| Product / program page, "Pay in full" / "Pay in 3"             | `GET /v1/products/:slug`, `GET /v1/checkout/quote`                               |
+| "Your consultation fee is credited"                            | `GET /v1/credits`, `credit` in the quote                                         |
+| "Pay" button                                                   | `POST /v1/checkout` → mount `clientSecret` or go to `checkoutUrl`                |
+| "Payment successful" / "Waiting for confirmation"              | `POST /v1/orders/:id/sync`, then `GET /v1/orders/:id`                            |
+| "Payment didn't go through · Try again"                        | `POST /v1/orders/:id/installments/1/pay`                                         |
+| My orders / Billing history                                    | `GET /v1/orders`                                                                 |
+| Order details, installments, "Pay now"                         | `GET /v1/orders/:id`, `POST …/installments/:n/pay`                               |
+| "Download receipt"                                             | `GET /v1/orders/:id/payments/:paymentId/receipt`                                 |
+| Book · "Choose your consultation"                              | `GET /v1/consultations/types`                                                    |
+| Book · calendar and times, "Next available"                    | `GET /v1/consultations/availability`                                             |
+| Picking a time ("Held for 10:00")                              | `POST /v1/bookings` (guests keep `guestToken`)                                   |
+| "That time was just booked"                                    | `409 slot_taken` → `nextAvailable`                                               |
+| "Change" (time)                                                | `PATCH /v1/bookings/:id`                                                         |
+| Book · "Your details"                                          | `PUT /v1/bookings/:id/details`                                                   |
+| Book · Pay                                                     | `POST /v1/checkout` with the booking's `checkout` payload                        |
+| "You're booked"                                                | `GET /v1/bookings/:id` until `status: confirmed`                                 |
+| Email link "Sign in securely" (`/auth/booking-link?token=…`)   | `POST /v1/auth/booking-link`                                                     |
+| "Confirm it's you" · "Send to email instead" · "Resend code"   | `POST /v1/auth/booking-link/resend`                                              |
+| Code (+ optional password) → dashboard                         | `POST /v1/auth/booking-link/confirm`                                             |
+| Dashboard "Your next consultation"                             | `GET /v1/bookings`                                                               |
+| "Reschedule" / "Cancel"                                        | `POST /v1/bookings/:id/reschedule` / `…/cancel`                                  |
+| "Add to calendar" (subscribe)                                  | `POST /v1/bookings/calendar-feed`                                                |
+| Waiting room ("Dr. Dieter will let you in")                    | `GET /v1/bookings/:id/visit`, `POST …/visit/check-in`                            |
+| In call                                                        | `POST /v1/bookings/:id/visit/join` → Daily                                       |
+| Reports list · report · "Share"                                | `GET /v1/reports`, `GET /v1/reports/:id`, `…/pdf`                                |
+| 12-week program page, "No cohort open right now"               | `GET /v1/coaching/program`                                                       |
+| "Pick your start date" → "Continue to payment"                 | `GET /v1/coaching/cohorts`, `POST /v1/coaching/cohorts/:id/holds`                |
+| Program checkout, "You're in"                                  | `POST /v1/checkout` with the hold's `checkout`, `GET /v1/coaching/me`            |
+| "Join the waitlist"                                            | `POST /v1/coaching/waitlist`                                                     |
+| Program dashboard / Overview                                   | `GET /v1/coaching/enrolments/:id`                                                |
+| Schedule · Replays · Assignments · Quizzes tabs                | `GET /v1/coaching/enrolments/:id/{schedule,replays,assignments,quizzes}`         |
+| Class lobby → "Join class" → in class → "Rate tonight's class" | `GET` / `POST …/sessions/:id/join`, `PUT …/sessions/:id/rating`                  |
+| "Watch replay", transcript                                     | `POST /v1/coaching/sessions/:id/replay`, `GET …/transcript`                      |
+| Assignment page, "Attach your log", "Submit"                   | `GET` / `PUT …/assignments/:week`, `POST …/files`, `…/submit`                    |
+| Quiz, results, "Retake"                                        | `POST …/quizzes/:week/attempts`, `PUT` / `POST /v1/coaching/quiz-attempts/:id/…` |
+| "Add classes to your calendar"                                 | `POST /v1/coaching/calendar`                                                     |
 
 ---
 
@@ -851,7 +863,7 @@ previous values back.
 ### Videos (video service)
 
 Free and premium standalone videos, hosted on **Vimeo**. Not the 12-week program (that comes from
-the learning service). Free videos play for anyone, signed in or not; premium videos for
+the coaching service, [below](#the-12-week-program-coaching)). Free videos play for anyone, signed in or not; premium videos for
 members who bought them (or were given them), whenever they like, for good.
 
 Every video is hidden on vimeo.com and plays **only inside our app's domains** (Vimeo
@@ -1865,6 +1877,102 @@ For the providers only (signed). Not for the frontend.
 Refunds by Stripe usually finish at once; Paystack's finish a little later (the refund shows
 `pending`, then `succeeded`). A full refund makes the order `refunded` and removes access.
 
+### The 12-week program (coaching)
+
+The **12-Week Metabolic Reset**: four cohorts a year (winter, spring, summer, fall), 15 places
+each, 12 weekly live classes with Dr. Dieter (plus an optional welcome call, week 0). After each
+class: an assignment (Dr. Dieter gives feedback) and a 5-question quiz (pass at 80%, retake as
+often as you like). Classes are recorded; replays are ready within about 2 hours and kept for 12
+months after the last class. Times are in the cohort's time zone (US Eastern by default) and
+stay at the same local time when the clocks change.
+
+#### Sign-up
+
+| Endpoint                                        |     |                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/coaching/program`                      | 🔓  | The landing page: `program` (title, weeks, `maxPeople`, `coach`), `week` ("What a week looks like"), the 12 `weeks`, `nextCohort`, `otherCohorts`, `cohorts` (full ones too), `nextSignupsOpenAt` ("No cohort open right now: sign-ups open …"), `stats` (`cohortsCompleted`, `attendanceRate`, `averageRating`) |
+| `GET /v1/coaching/cohorts`                      | 🔓  | "Pick your start date": open cohorts not started yet                                                                                                                                                                                                                                                             |
+| `POST /v1/coaching/cohorts/:id/holds`           | 🔑  | `{ "displayName"? }` → `201` place held for 15 minutes: `{ holdId, cohortId, expiresAt, checkout: { productSlug, metadata } }`. A new hold replaces the old one. `409 cohort_full`, `signups_not_open`, `waitlist_priority` (`opensToEveryoneAt`), `signups_closed`, `already_enrolled`                          |
+| `DELETE /v1/coaching/holds/:id`                 | 🔑  | "Back": let the place go → `204`                                                                                                                                                                                                                                                                                 |
+| `GET /v1/coaching/me`                           | 🔑  | `{ enrolments: [{ id, status, state: "upcoming" \| "running" \| "finished", cohort }], currentEnrolmentId, hold, onWaitlist }`: where to send them (landing, "You're in", dashboard)                                                                                                                             |
+| `GET` / `POST` / `DELETE /v1/coaching/waitlist` | 🔑  | "Join the waitlist": `{ onWaitlist, position, signupsOpenAt, priorityHours: 48, cohort }`. People on it are emailed when sign-ups open and choose first for 48 hours                                                                                                                                             |
+
+**Paying.** Send the hold's `checkout` to commerce, with the program's product and the plan:
+
+```json
+POST /v1/checkout
+{ "country": "US", "installments": 3,
+  "items": [{ "productId": "<12-week-reset id>", "metadata": { "coachingHoldId": "…", "cohortId": "…" } }] }
+```
+
+`installments: 1` = $1,497 in full; `3` = 3 × $549. When the first payment goes through, the
+place is confirmed by event (a second or two): poll `GET /v1/coaching/me` until the enrolment
+shows, then show "You're in" ("You're in" is also emailed). A missed instalment pauses the place
+(`status: "paused"`: the dashboard opens with a "paused" banner, classes, assignments, quizzes and
+replays answer `403 enrolment_paused`); paying resumes it. A refund ends it.
+
+#### The dashboard and tabs 🔑
+
+| Endpoint                                      |                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/coaching/enrolments/:id`             | Dashboard + Overview: `progress` (`week`, `of`, `percent`, `startsInDays`), `thisWeek` (title, the class, `todo` with `done`, `resources`), `welcomeCall`, `weeks` (each: class, `live`, `assignment.status`, `quiz.status`, `lessons`), `comingUp`, `stats`, `members` (initials, "Tolu A."), latest `replays` |
+| `GET /v1/coaching/enrolments/:id/schedule`    | Schedule tab: every class with `state`, `attended`, `replay`                                                                                                                                                                                                                                                    |
+| `GET /v1/coaching/enrolments/:id/replays`     | Replays tab: `replays` (watched / in progress, `hasSlides`, `hasTranscript`), `stats`, `availableUntil`, `readyWithinHours: 2`                                                                                                                                                                                  |
+| `GET /v1/coaching/enrolments/:id/assignments` | Assignments tab: each week's `state`, `dueAt`, `late`; `dueThisWeek`; `stats` (submitted, reviewed, on time, `averageReviewHours`)                                                                                                                                                                              |
+| `GET /v1/coaching/enrolments/:id/quizzes`     | Quizzes tab: each week's `state`, `scorePercent`, `attempts`, `closesAt`; `stats` (`averagePercent`, `best`, `retakesUsed`)                                                                                                                                                                                     |
+| `POST /v1/coaching/calendar`                  | "Add all classes to your calendar": `{ url, webcalUrl, googleUrl, outlookUrl }` (Apple opens `webcalUrl`). Classes, due dates and quiz targets; moved classes update. A new link retires the old one                                                                                                            |
+
+Class `state`: `upcoming`, `today` ("Tonight"), `joinable` (10 minutes before), `live`,
+`ended`, `cancelled`. Assignment `state`: `opens_with_week`, `open`, `draft`, `submitted`,
+`reviewed`. Quiz `state`: `opens_with_week`, `open`, `in_progress`, `passed`, `not_passed`.
+
+#### Live classes 🔑
+
+| Endpoint                                        |                                                                                                                                                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/coaching/sessions/:id`                 | The lobby: the class, `joinOpensAt`, `coach`, `classmates: { joined, members }`, `you: { attended, rating }`, `recorded: true`                                                                                                           |
+| `POST /v1/coaching/sessions/:id/join`           | `{ "name"? }` → `{ roomUrl, token, expiresAt }`: open Daily Prebuilt (`@daily-co/daily-js`) with `url: roomUrl, token`. `409 class_not_open` (`joinOpensAt`), `class_over`, `class_cancelled`                                            |
+| `PUT /v1/coaching/sessions/:id/rating`          | "How useful was tonight's class?" `{ "rating": 1-5 }` (after joining; `409 not_attended`)                                                                                                                                                |
+| `POST /v1/coaching/sessions/:id/replay`         | "Watch replay": `{ playerUrl, durationSeconds, positionSeconds, slides: { name, url }, transcriptAvailable, availableUntil }`. Put `playerUrl` in an iframe (Vimeo, plays only on our domains). `409 replay_not_ready`, `replay_expired` |
+| `PUT /v1/coaching/sessions/:id/replay/progress` | `{ "positionSeconds" }` every ~15 s → `{ watched }` (90%)                                                                                                                                                                                |
+| `GET /v1/coaching/sessions/:id/transcript`      | `{ text }` ("Dr. Dieter: …" lines). `404 transcript_not_found`                                                                                                                                                                           |
+
+#### Assignments and quizzes 🔑
+
+| Endpoint                                                  |                                                                                                                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/coaching/enrolments/:id/assignments/:week`       | Instructions, `questions`, `lookFor`, `template` (download link), `dueAt`, `state`, `submission` (answers, files, `feedback`, `focusNext`, `reviewerName`)         |
+| `PUT /v1/coaching/enrolments/:id/assignments/:week`       | "Save draft": `{ "answers": { "q1": "…" } }` (only the keys you send change). `409 assignment_not_open`, `already_submitted`                                       |
+| `POST …/assignments/:week/files`                          | "Attach your log": multipart, field `file`, PDF / PNG / JPG up to 10 MB, 5 per assignment. `415 file_type_not_allowed`, `413 file_too_large`, `409 too_many_files` |
+| `DELETE …/assignments/:week/files/:fileId`                | Remove a file → `204`                                                                                                                                              |
+| `POST …/assignments/:week/submit`                         | Every question answered (`400 answers_missing` lists them). Late is fine. Dr. Dieter reviews within 48 hours; "You have feedback" is emailed                       |
+| `POST /v1/coaching/enrolments/:id/quizzes/:week/attempts` | "Start quiz" (or carry on): `{ attemptId, questions: [{ key, prompt, options: [{ key, text }] }], answers }`. `409 quiz_not_open`                                  |
+| `PUT /v1/coaching/quiz-attempts/:id/answers`              | `{ "questionKey": "q1", "option": "a" }`, saved as they go                                                                                                         |
+| `POST /v1/coaching/quiz-attempts/:id/submit`              | → `result: { correct, total, scorePercent, passed, quizAveragePercent, review: [{ yourAnswer, correctAnswer, explanation }] }`. Then "Retake" = start again        |
+| `GET /v1/coaching/quiz-attempts/:id`                      | The attempt (and its result once submitted)                                                                                                                        |
+
+#### Admin app: coaching 🔑 (staff)
+
+| Endpoint                                                                     | Permission          |                                                                                                                                |
+| ---------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/admin/coaching/program`                                             | `programs:manage`   | Weeks, lessons, resources, assignments, quizzes                                                                                |
+| `PATCH /v1/admin/coaching/program/weeks/:week`                               | `programs:manage`   | `{ title?, summary?, lessons?: [{ title, minutes, videoId? }] }`                                                               |
+| `POST` / `DELETE /v1/admin/coaching/program/weeks/:week/resources[/:fileId]` | `programs:manage`   | Week resources (multipart `file`: PDF, PNG, JPG, PPTX, 10 MB)                                                                  |
+| `PUT /v1/admin/coaching/program/weeks/:week/assignment`                      | `programs:manage`   | `{ title, instructions, questions: [{ prompt }], lookFor, minutes }`; `POST …/assignment/template` (multipart)                 |
+| `PUT /v1/admin/coaching/program/weeks/:week/quiz`                            | `programs:manage`   | `{ title, passPercent: 80, questions: [{ prompt, options: [{ text }], answer: <index>, explanation }] }`                       |
+| `GET /v1/admin/coaching/cohorts` · `GET …/cohorts/:id`                       | `enrolments:read`   | Cohorts with places, classes and members                                                                                       |
+| `POST /v1/admin/coaching/cohorts`                                            | `programs:manage`   | `{ startsOn, firstClassAt, welcomeCallAt?, classMinutes?, capacity?, timeZone?, signupsOpenAt?, status? }` → 12 weekly classes |
+| `PATCH /v1/admin/coaching/cohorts/:id`                                       | `programs:manage`   | `{ name?, capacity?, status?: draft \| open \| closed \| cancelled, signupsOpenAt? }`                                          |
+| `PATCH /v1/admin/coaching/sessions/:id` · `POST …/cancel`                    | `programs:manage`   | Move a class (`startsAt`, `minutes`, `title`) or cancel it (`reason`): members are emailed with a calendar invite              |
+| `POST /v1/admin/coaching/sessions/:id/join` · `…/end`                        | `coaching:teach`    | Dr. Dieter opens the class from 30 minutes before (host: recording and transcript start), and ends it                          |
+| `POST /v1/admin/coaching/sessions/:id/slides` · `…/replay/check`             | `coaching:teach`    | Slides for the replay (multipart); "Check for the recording now"                                                               |
+| `GET /v1/admin/coaching/sessions/:id/attendance`                             | `enrolments:read`   | Who came, ratings                                                                                                              |
+| `GET /v1/admin/coaching/submissions?status=submitted\|reviewed&cohortId=`    | `coaching:teach`    | Dr. Dieter's queue (oldest first); `GET …/submissions/:id`                                                                     |
+| `POST /v1/admin/coaching/submissions/:id/review`                             | `coaching:teach`    | `{ feedback, focusNext? }`: the member is emailed (the first time)                                                             |
+| `GET /v1/admin/coaching/cohorts/:id/quiz-results`                            | `enrolments:read`   | Best scores per member and week                                                                                                |
+| `POST /v1/admin/coaching/cohorts/:id/enrolments` · `PATCH …/enrolments/:id`  | `enrolments:manage` | Enrol by hand `{ userId, email?, displayName? }`; `{ status: active \| paused \| cancelled }` (refunds: commerce)              |
+| `GET /v1/admin/coaching/waitlist`                                            | `enrolments:read`   | Who's waiting, in order                                                                                                        |
+
 ### System
 
 | Endpoint                     | Purpose                                                                     |
@@ -1879,115 +1987,126 @@ Refunds by Stripe usually finish at once; Paystack's finish a little later (the 
 
 All codes the API can return, in one list.
 
-| Code                                                                    | Status          | Meaning                                                                  |
-| ----------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------ |
-| `validation_failed`                                                     | 400             | Some fields are invalid (see `errors`)                                   |
-| `invalid_json`                                                          | 400             | Body isn't valid JSON                                                    |
-| `payload_too_large`                                                     | 413             | Body over 100 KB                                                         |
-| `route_not_found`                                                       | 404             | No such endpoint                                                         |
-| `internal_error`                                                        | 500             | Unexpected. Report it with the `requestId`                               |
-| `email_already_registered`                                              | 409             | Sign-up: email has an account                                            |
-| `phone_already_registered`                                              | 409             | Sign-up: phone has an account                                            |
-| `registration_not_found`                                                | 404             | Sign-up: restart                                                         |
-| `code_invalid`                                                          | 400             | Sign-up: wrong/expired code (`attemptsRemaining`)                        |
-| `too_many_attempts`                                                     | 429             | Sign-up: 5 wrong codes, resend needed                                    |
-| `registration_token_invalid`                                            | 401             | Sign-up: step 3 too late, restart                                        |
-| `resend_too_soon`                                                       | 429             | Wait `retryAfterSeconds`                                                 |
-| `account_not_found`                                                     | 404             | Log-in / link: no account (`maskedEmail`)                                |
-| `invalid_password`                                                      | 401             | Wrong password (`attemptsRemaining`)                                     |
-| `account_locked`                                                        | 423             | Paused 15 min (`retryAfterSeconds`, `lockedUntil`)                       |
-| `password_not_set`                                                      | 401             | Google/Apple account without a password                                  |
-| `account_disabled`                                                      | 403             | Disabled by staff                                                        |
-| `link_invalid_or_expired`                                               | 400             | Sign-in link no good                                                     |
-| `link_invalid`                                                          | 400             | Reset link not valid                                                     |
-| `reset_link_expired`                                                    | 410             | Reset link expired/used (`email`, `sentAt`, `expiredAt`)                 |
-| `provider_token_invalid`                                                | 401             | Google/Apple token rejected                                              |
-| `email_not_verified_by_provider`                                        | 409             | Google/Apple gave no verified email                                      |
-| `sign_in_conflict`                                                      | 409             | Simultaneous first sign-in, retry                                        |
-| `provider_not_configured`                                               | 503             | Google/Apple not switched on                                             |
-| `provider_unavailable`                                                  | 503             | Google/Apple keys unreachable                                            |
-| `session_expired`                                                       | 401             | Refresh failed, log in again                                             |
-| `origin_not_allowed`                                                    | 403             | Cookie call from an unknown site                                         |
-| `token_missing`                                                         | 401             | No bearer token                                                          |
-| `token_expired`                                                         | 401             | Access token expired, refresh                                            |
-| `token_invalid`                                                         | 401             | Bad token                                                                |
-| `gateway_required`                                                      | 403             | Called a service's own URL instead of the gateway                        |
-| `forbidden`                                                             | 403             | Signed in but not allowed                                                |
-| `photo_missing`                                                         | 400             | Photo upload: no file in `photo`                                         |
-| `photo_too_large`                                                       | 413             | Photo over 5 MB                                                          |
-| `photo_unsupported`                                                     | 415             | Photo isn't a JPG, PNG or WebP                                           |
-| `nothing_to_undo`                                                       | 400             | Photo undo: no earlier photo                                             |
-| `unchanged`                                                             | 400             | Email/phone change: same as now                                          |
-| `email_taken`                                                           | 409             | Email change: used by another account                                    |
-| `phone_taken`                                                           | 409             | Phone change: used by another account                                    |
-| `no_pending_change`                                                     | 404             | Email/phone verify: no code sent                                         |
-| `current_password_required`                                             | 400             | Change password: current one missing                                     |
-| `current_password_invalid`                                              | 400             | Change password: current one wrong                                       |
-| `password_unchanged`                                                    | 400             | Change password: same as current                                         |
-| `password_contains_email`                                               | 400             | Change password: contains email                                          |
-| `video_not_found`                                                       | 404             | Video doesn't exist or isn't published                                   |
-| `notification_not_found`                                                | 404             | Notification doesn't exist or isn't theirs                               |
-| `assessment_not_found`                                                  | 404             | Assessment doesn't exist or isn't yours (or wrong token)                 |
-| `question_not_found`                                                    | 404             | No question with that key                                                |
-| `question_for_call`                                                     | 403             | One of Dr. Dieter's questions, asked on the call                         |
-| `assessment_not_submitted`                                              | 409             | Profile/PDF/email before submitting                                      |
-| `assessment_completed`                                                  | 409             | Dr. Dieter completed it; answers are locked                              |
-| `nothing_answered`                                                      | 400             | Submit with every question skipped                                       |
-| `too_many_emails`                                                       | 429             | "Email my profile" more than 3 times in an hour                          |
-| `guest_token_required`                                                  | 400             | Claim without `X-Assessment-Token`                                       |
-| `idempotency_key_required`                                              | 400             | Checkout / pay / refund without `Idempotency-Key`                        |
-| `idempotency_key_reused`                                                | 422             | Same `Idempotency-Key` with a different body                             |
-| `request_in_progress`                                                   | 409             | Same `Idempotency-Key` still being processed                             |
-| `product_not_found`                                                     | 404             | Product doesn't exist                                                    |
-| `product_unavailable`                                                   | 400             | Product inactive or not sold in that currency                            |
-| `currency_not_supported`                                                | 400             | Payments in that currency are switched off                               |
-| `installments_not_allowed`                                              | 400             | More installments than the product allows                                |
-| `token_outdated`                                                        | 401             | Checkout: the token has no email; sign in again                          |
-| `payment_provider_unavailable`                                          | 502             | Stripe/Paystack didn't answer; try again                                 |
-| `order_not_found`                                                       | 404             | Order doesn't exist or isn't theirs                                      |
-| `order_not_payable`                                                     | 409             | Order is cancelled or refunded                                           |
-| `order_not_cancellable`                                                 | 409             | Something is already paid                                                |
-| `installment_not_found`                                                 | 404             | No installment with that number                                          |
-| `installment_out_of_order`                                              | 409             | Pay the earlier installment first                                        |
-| `installment_paid`                                                      | 409             | That installment is already paid                                         |
-| `payment_not_found`                                                     | 404             | Payment doesn't exist on that order                                      |
-| `no_receipt`                                                            | 409             | That payment didn't go through                                           |
-| `payment_not_refundable`                                                | 409             | Admin refund: the payment didn't succeed                                 |
-| `refund_too_large`                                                      | 400             | Admin refund: more than what's left on the payment                       |
-| `refund_failed`                                                         | 502             | Admin refund: the provider refused; try again                            |
-| `slug_taken`                                                            | 409             | Admin: another product uses this slug                                    |
-| `credit_not_found`                                                      | 404             | Admin: no such credit                                                    |
-| `visit_not_booked`                                                      | 409             | The booking isn't paid (or is cancelled)                                 |
-| `too_early`                                                             | 409             | The waiting room isn't open yet (`checkInFrom`)                          |
-| `not_admitted`                                                          | 409             | Dr. Dieter hasn't let them in yet                                        |
-| `visit_over` / `visit_started`                                          | 409             | Too late for that action                                                 |
-| `visit_not_started`                                                     | 409             | Staff: end / no-show before it started                                   |
-| `member_not_waiting`                                                    | 409             | Staff: admit before they checked in                                      |
-| `too_late_to_change`                                                    | 409             | Reschedule/cancel inside 24 hours (`changeBy`)                           |
-| `reschedule_limit`                                                      | 409             | Already moved twice                                                      |
-| `same_time`                                                             | 409             | Reschedule to the time it already has                                    |
-| `calendar_not_found`                                                    | 404             | Calendar link replaced or made up                                        |
-| `video_provider_unavailable`                                            | 502             | Daily didn't answer: try again                                           |
-| `report_not_found`                                                      | 404             | Not published, or not yours                                              |
-| `nothing_to_draft`                                                      | 409             | Add a transcript or notes first                                          |
-| `report_drafting` / `report_published` / `report_not_ready`             | 409             | Wrong moment for that action                                             |
-| `no_assessment` / `not_a_call_question`                                 | 409 / 400       | Call answers: no assessment on the booking / not one of Dr. Dieter's six |
-| `ai_unavailable`                                                        | 502             | Claude didn't answer (the draft is retried)                              |
-| `video_not_found` / `video_locked` / `sign_in_required`                 | 404 / 403 / 401 | Videos: unknown, not bought, signed out                                  |
-| `video_not_ready` / `video_published` / `no_video_file`                 | 409             | Videos: no playable file yet / unpublished only / upload or link first   |
-| `invalid_vimeo_link` / `provider_video_not_found` / `vimeo_video_taken` | 400 / 404 / 409 | Linking a Vimeo video                                                    |
-| `grant_not_found`                                                       | 404             | That member has no access to take back                                   |
-| `guest_details_required`                                                | 400             | Checkout signed out without `guest`                                      |
-| `slot_taken`                                                            | 409             | That time was just booked (`nextAvailable`)                              |
-| `slot_unavailable`                                                      | 400             | Dr. Dieter isn't working at that time                                    |
-| `slot_too_soon`                                                         | 400             | Less than 2 hours away                                                   |
-| `slot_too_far`                                                          | 400             | More than 60 days ahead                                                  |
-| `booking_not_found`                                                     | 404             | Booking doesn't exist or isn't yours (or wrong token)                    |
-| `booking_not_held`                                                      | 409             | Change/details/release after paying or expiry                            |
-| `time_off_not_found`                                                    | 404             | Admin: no such time off                                                  |
-| `link_expired`                                                          | 410             | Booking sign-in link made up, used or over 24 hours old                  |
-| `challenge_not_found`                                                   | 404             | Booking link: start again from the link                                  |
-| `no_phone`                                                              | 400             | Booking link: "send by text" but no mobile on file                       |
+| Code                                                                           | Status                | Meaning                                                                  |
+| ------------------------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------ |
+| `validation_failed`                                                            | 400                   | Some fields are invalid (see `errors`)                                   |
+| `invalid_json`                                                                 | 400                   | Body isn't valid JSON                                                    |
+| `payload_too_large`                                                            | 413                   | Body over 100 KB                                                         |
+| `route_not_found`                                                              | 404                   | No such endpoint                                                         |
+| `internal_error`                                                               | 500                   | Unexpected. Report it with the `requestId`                               |
+| `email_already_registered`                                                     | 409                   | Sign-up: email has an account                                            |
+| `phone_already_registered`                                                     | 409                   | Sign-up: phone has an account                                            |
+| `registration_not_found`                                                       | 404                   | Sign-up: restart                                                         |
+| `code_invalid`                                                                 | 400                   | Sign-up: wrong/expired code (`attemptsRemaining`)                        |
+| `too_many_attempts`                                                            | 429                   | Sign-up: 5 wrong codes, resend needed                                    |
+| `registration_token_invalid`                                                   | 401                   | Sign-up: step 3 too late, restart                                        |
+| `resend_too_soon`                                                              | 429                   | Wait `retryAfterSeconds`                                                 |
+| `account_not_found`                                                            | 404                   | Log-in / link: no account (`maskedEmail`)                                |
+| `invalid_password`                                                             | 401                   | Wrong password (`attemptsRemaining`)                                     |
+| `account_locked`                                                               | 423                   | Paused 15 min (`retryAfterSeconds`, `lockedUntil`)                       |
+| `password_not_set`                                                             | 401                   | Google/Apple account without a password                                  |
+| `account_disabled`                                                             | 403                   | Disabled by staff                                                        |
+| `link_invalid_or_expired`                                                      | 400                   | Sign-in link no good                                                     |
+| `link_invalid`                                                                 | 400                   | Reset link not valid                                                     |
+| `reset_link_expired`                                                           | 410                   | Reset link expired/used (`email`, `sentAt`, `expiredAt`)                 |
+| `provider_token_invalid`                                                       | 401                   | Google/Apple token rejected                                              |
+| `email_not_verified_by_provider`                                               | 409                   | Google/Apple gave no verified email                                      |
+| `sign_in_conflict`                                                             | 409                   | Simultaneous first sign-in, retry                                        |
+| `provider_not_configured`                                                      | 503                   | Google/Apple not switched on                                             |
+| `provider_unavailable`                                                         | 503                   | Google/Apple keys unreachable                                            |
+| `session_expired`                                                              | 401                   | Refresh failed, log in again                                             |
+| `origin_not_allowed`                                                           | 403                   | Cookie call from an unknown site                                         |
+| `token_missing`                                                                | 401                   | No bearer token                                                          |
+| `token_expired`                                                                | 401                   | Access token expired, refresh                                            |
+| `token_invalid`                                                                | 401                   | Bad token                                                                |
+| `gateway_required`                                                             | 403                   | Called a service's own URL instead of the gateway                        |
+| `forbidden`                                                                    | 403                   | Signed in but not allowed                                                |
+| `photo_missing`                                                                | 400                   | Photo upload: no file in `photo`                                         |
+| `photo_too_large`                                                              | 413                   | Photo over 5 MB                                                          |
+| `photo_unsupported`                                                            | 415                   | Photo isn't a JPG, PNG or WebP                                           |
+| `nothing_to_undo`                                                              | 400                   | Photo undo: no earlier photo                                             |
+| `unchanged`                                                                    | 400                   | Email/phone change: same as now                                          |
+| `email_taken`                                                                  | 409                   | Email change: used by another account                                    |
+| `phone_taken`                                                                  | 409                   | Phone change: used by another account                                    |
+| `no_pending_change`                                                            | 404                   | Email/phone verify: no code sent                                         |
+| `current_password_required`                                                    | 400                   | Change password: current one missing                                     |
+| `current_password_invalid`                                                     | 400                   | Change password: current one wrong                                       |
+| `password_unchanged`                                                           | 400                   | Change password: same as current                                         |
+| `password_contains_email`                                                      | 400                   | Change password: contains email                                          |
+| `video_not_found`                                                              | 404                   | Video doesn't exist or isn't published                                   |
+| `notification_not_found`                                                       | 404                   | Notification doesn't exist or isn't theirs                               |
+| `assessment_not_found`                                                         | 404                   | Assessment doesn't exist or isn't yours (or wrong token)                 |
+| `question_not_found`                                                           | 404                   | No question with that key                                                |
+| `question_for_call`                                                            | 403                   | One of Dr. Dieter's questions, asked on the call                         |
+| `assessment_not_submitted`                                                     | 409                   | Profile/PDF/email before submitting                                      |
+| `assessment_completed`                                                         | 409                   | Dr. Dieter completed it; answers are locked                              |
+| `nothing_answered`                                                             | 400                   | Submit with every question skipped                                       |
+| `too_many_emails`                                                              | 429                   | "Email my profile" more than 3 times in an hour                          |
+| `guest_token_required`                                                         | 400                   | Claim without `X-Assessment-Token`                                       |
+| `idempotency_key_required`                                                     | 400                   | Checkout / pay / refund without `Idempotency-Key`                        |
+| `idempotency_key_reused`                                                       | 422                   | Same `Idempotency-Key` with a different body                             |
+| `request_in_progress`                                                          | 409                   | Same `Idempotency-Key` still being processed                             |
+| `product_not_found`                                                            | 404                   | Product doesn't exist                                                    |
+| `product_unavailable`                                                          | 400                   | Product inactive or not sold in that currency                            |
+| `currency_not_supported`                                                       | 400                   | Payments in that currency are switched off                               |
+| `installments_not_allowed`                                                     | 400                   | More installments than the product allows                                |
+| `token_outdated`                                                               | 401                   | Checkout: the token has no email; sign in again                          |
+| `payment_provider_unavailable`                                                 | 502                   | Stripe/Paystack didn't answer; try again                                 |
+| `order_not_found`                                                              | 404                   | Order doesn't exist or isn't theirs                                      |
+| `order_not_payable`                                                            | 409                   | Order is cancelled or refunded                                           |
+| `order_not_cancellable`                                                        | 409                   | Something is already paid                                                |
+| `installment_not_found`                                                        | 404                   | No installment with that number                                          |
+| `installment_out_of_order`                                                     | 409                   | Pay the earlier installment first                                        |
+| `installment_paid`                                                             | 409                   | That installment is already paid                                         |
+| `payment_not_found`                                                            | 404                   | Payment doesn't exist on that order                                      |
+| `no_receipt`                                                                   | 409                   | That payment didn't go through                                           |
+| `payment_not_refundable`                                                       | 409                   | Admin refund: the payment didn't succeed                                 |
+| `refund_too_large`                                                             | 400                   | Admin refund: more than what's left on the payment                       |
+| `refund_failed`                                                                | 502                   | Admin refund: the provider refused; try again                            |
+| `slug_taken`                                                                   | 409                   | Admin: another product uses this slug                                    |
+| `credit_not_found`                                                             | 404                   | Admin: no such credit                                                    |
+| `visit_not_booked`                                                             | 409                   | The booking isn't paid (or is cancelled)                                 |
+| `too_early`                                                                    | 409                   | The waiting room isn't open yet (`checkInFrom`)                          |
+| `not_admitted`                                                                 | 409                   | Dr. Dieter hasn't let them in yet                                        |
+| `visit_over` / `visit_started`                                                 | 409                   | Too late for that action                                                 |
+| `visit_not_started`                                                            | 409                   | Staff: end / no-show before it started                                   |
+| `member_not_waiting`                                                           | 409                   | Staff: admit before they checked in                                      |
+| `too_late_to_change`                                                           | 409                   | Reschedule/cancel inside 24 hours (`changeBy`)                           |
+| `reschedule_limit`                                                             | 409                   | Already moved twice                                                      |
+| `same_time`                                                                    | 409                   | Reschedule to the time it already has                                    |
+| `calendar_not_found`                                                           | 404                   | Calendar link replaced or made up                                        |
+| `video_provider_unavailable`                                                   | 502                   | Daily didn't answer: try again                                           |
+| `report_not_found`                                                             | 404                   | Not published, or not yours                                              |
+| `nothing_to_draft`                                                             | 409                   | Add a transcript or notes first                                          |
+| `report_drafting` / `report_published` / `report_not_ready`                    | 409                   | Wrong moment for that action                                             |
+| `no_assessment` / `not_a_call_question`                                        | 409 / 400             | Call answers: no assessment on the booking / not one of Dr. Dieter's six |
+| `ai_unavailable`                                                               | 502                   | Claude didn't answer (the draft is retried)                              |
+| `video_not_found` / `video_locked` / `sign_in_required`                        | 404 / 403 / 401       | Videos: unknown, not bought, signed out                                  |
+| `video_not_ready` / `video_published` / `no_video_file`                        | 409                   | Videos: no playable file yet / unpublished only / upload or link first   |
+| `invalid_vimeo_link` / `provider_video_not_found` / `vimeo_video_taken`        | 400 / 404 / 409       | Linking a Vimeo video                                                    |
+| `grant_not_found`                                                              | 404                   | That member has no access to take back                                   |
+| `guest_details_required`                                                       | 400                   | Checkout signed out without `guest`                                      |
+| `slot_taken`                                                                   | 409                   | That time was just booked (`nextAvailable`)                              |
+| `slot_unavailable`                                                             | 400                   | Dr. Dieter isn't working at that time                                    |
+| `slot_too_soon`                                                                | 400                   | Less than 2 hours away                                                   |
+| `slot_too_far`                                                                 | 400                   | More than 60 days ahead                                                  |
+| `booking_not_found`                                                            | 404                   | Booking doesn't exist or isn't yours (or wrong token)                    |
+| `booking_not_held`                                                             | 409                   | Change/details/release after paying or expiry                            |
+| `time_off_not_found`                                                           | 404                   | Admin: no such time off                                                  |
+| `link_expired`                                                                 | 410                   | Booking sign-in link made up, used or over 24 hours old                  |
+| `challenge_not_found`                                                          | 404                   | Booking link: start again from the link                                  |
+| `no_phone`                                                                     | 400                   | Booking link: "send by text" but no mobile on file                       |
+| `cohort_full` / `signups_not_open` / `signups_closed`                          | 409                   | Coaching sign-up: no places / not open yet / already started             |
+| `waitlist_priority`                                                            | 409                   | Waitlist members choose first for 48 h (`opensToEveryoneAt`)             |
+| `already_enrolled` / `hold_not_found` / `not_on_waitlist`                      | 409 / 404 / 404       | Coaching sign-up                                                         |
+| `enrolment_not_found` / `enrolment_paused`                                     | 404 / 403             | Not a member of that cohort / place paused (instalment overdue)          |
+| `class_not_open` / `class_over` / `class_cancelled` / `class_not_found`        | 409 / 404             | Live classes                                                             |
+| `not_attended`                                                                 | 409                   | Rate a class after joining it                                            |
+| `replay_not_ready` / `replay_expired` / `transcript_not_found`                 | 409 / 404             | Replays                                                                  |
+| `assignment_not_open` / `already_submitted` / `answers_missing`                | 409 / 400             | Assignments                                                              |
+| `file_type_not_allowed` / `file_too_large` / `file_missing` / `too_many_files` | 415 / 413 / 400 / 409 | Uploads: PDF, PNG or JPG (staff: PPTX too), 10 MB, 5 per assignment      |
+| `quiz_not_open` / `attempt_submitted` / `not_an_option`                        | 409 / 409 / 400       | Quizzes                                                                  |
+| `capacity_below_members` / `bad_dates` / `answer_not_an_option`                | 409 / 400 / 400       | Admin: coaching                                                          |
 
 ---
 

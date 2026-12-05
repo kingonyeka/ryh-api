@@ -36,12 +36,18 @@ export const videoStatus = pgEnum('video_status', [
   'archived',
 ]);
 
+/**
+ * catalog: a standalone video staff manage · coaching_replay: a live class recording the
+ * coaching service sent (never in the catalog; coaching decides who watches it).
+ */
+export const videoOrigin = pgEnum('video_origin', ['catalog', 'coaching_replay']);
+
 /** How a member got a premium video. */
 export const entitlementSource = pgEnum('entitlement_source', ['purchase', 'grant']);
 
 /**
  * The standalone videos: 3–6 free short recordings and the premium ones members can buy.
- * The 12-week coaching program is NOT here; it belongs to the learning service.
+ * The 12-week coaching program is NOT here; it belongs to the coaching service.
  * Prices live in commerce (a product points at a video by its ID), never here.
  */
 export const videos = pgTable(
@@ -67,11 +73,15 @@ export const videos = pgTable(
     /** Catalog order, smallest first. */
     sortOrder: integer('sort_order').notNull().default(0),
     publishedAt: timestamptz('published_at'),
+    origin: videoOrigin('origin').notNull().default('catalog'),
+    /** For replays: coaching's class (session) ID. */
+    originRef: text('origin_ref'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex('videos_slug_key').on(table.slug),
+    uniqueIndex('videos_origin_ref_key').on(table.originRef),
     index('videos_status_order_idx').on(table.status, table.sortOrder),
   ],
 );

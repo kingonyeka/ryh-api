@@ -68,12 +68,12 @@ in, nothing is sent and everything works as before.
 Open each service in the Render dashboard → **Environment** → fill in the values → **Save,
 rebuild and deploy**. The same value goes in every service:
 
-| Setting                       | identity | consultation | video | commerce | comms | gateway |
-| ----------------------------- | :------: | :----------: | :---: | :------: | :---: | :-----: |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` |    ✓     |      ✓       |   ✓   |    ✓     |   ✓   |    ✓    |
-| `OTEL_EXPORTER_OTLP_HEADERS`  |    ✓     |      ✓       |   ✓   |    ✓     |   ✓   |    ✓    |
-| `SENTRY_DSN`                  |    ✓     |      ✓       |   ✓   |    ✓     |   ✓   |         |
-| `POSTHOG_API_KEY`             |    ✓     |      ✓       |   ✓   |    ✓     |       |         |
+| Setting                       | identity | consultation | video | coaching | commerce | comms | gateway |
+| ----------------------------- | :------: | :----------: | :---: | :------: | :------: | :---: | :-----: |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` |    ✓     |      ✓       |   ✓   |    ✓     |    ✓     |   ✓   |    ✓    |
+| `OTEL_EXPORTER_OTLP_HEADERS`  |    ✓     |      ✓       |   ✓   |    ✓     |    ✓     |   ✓   |    ✓    |
+| `SENTRY_DSN`                  |    ✓     |      ✓       |   ✓   |    ✓     |    ✓     |   ✓   |         |
+| `POSTHOG_API_KEY`             |    ✓     |      ✓       |   ✓   |    ✓     |    ✓     |       |         |
 
 Each service prints one line when it starts. Check it in the service's **Logs**:
 
@@ -175,23 +175,26 @@ Events wait safely in the service's database and are sent once it's back.
 **Product analytics.** PostHog → _Product analytics → New insight_: e.g. a funnel
 `assessment_submitted → consultation_booked → order_confirmed`. Events sent by the backend:
 
-| Event                                            | When                                  | Properties                                                                               |
-| ------------------------------------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `user_signed_up`                                 | An account is created                 | —                                                                                        |
-| `guest_account_created`                          | A guest who paid gets an account      | —                                                                                        |
-| `assessment_submitted`                           | The online assessment is submitted    | `assessmentId` (never answers, scores or levels)                                         |
-| `assessment_completed`                           | Dr. Dieter completes the full profile | `assessmentId`                                                                           |
-| `consultation_booked`                            | A consultation is paid and confirmed  | `bookingId`, `visitType`, `minutes`, `guest`, `currency`                                 |
-| `consultation_rescheduled`                       | Moved to another time                 | the same, `rescheduledBy`                                                                |
-| `consultation_cancelled`                         | Cancelled                             | the same, `reason`, `cancelledBy`, `refund`                                              |
-| `consultation_attended` / `_no_show` / `_missed` | After the visit                       | `bookingId`, `visitType`                                                                 |
-| `report_published`                               | Dr. Dieter publishes the report       | `reportId` (never its contents)                                                          |
-| `order_confirmed`                                | First payment of an order             | `orderId`, `currency`, `country`, `total`, `paymentPlan`, `installmentCount`, `products` |
-| `order_paid_in_full`                             | Last payment                          | the same                                                                                 |
-| `order_refunded`                                 | Refunded in full                      | the same                                                                                 |
-| `payment_failed`                                 | A payment failed                      | `orderId`, `currency`, `country`, `paymentPlan`                                          |
-| `video_unlocked`                                 | Access to a premium video             | `videoId`, `slug`, `source`                                                              |
-| `video_completed`                                | Watched to 90%                        | `videoId`, `slug`                                                                        |
+| Event                                            | When                                    | Properties                                                                               |
+| ------------------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `user_signed_up`                                 | An account is created                   | —                                                                                        |
+| `guest_account_created`                          | A guest who paid gets an account        | —                                                                                        |
+| `assessment_submitted`                           | The online assessment is submitted      | `assessmentId` (never answers, scores or levels)                                         |
+| `assessment_completed`                           | Dr. Dieter completes the full profile   | `assessmentId`                                                                           |
+| `consultation_booked`                            | A consultation is paid and confirmed    | `bookingId`, `visitType`, `minutes`, `guest`, `currency`                                 |
+| `consultation_rescheduled`                       | Moved to another time                   | the same, `rescheduledBy`                                                                |
+| `consultation_cancelled`                         | Cancelled                               | the same, `reason`, `cancelledBy`, `refund`                                              |
+| `consultation_attended` / `_no_show` / `_missed` | After the visit                         | `bookingId`, `visitType`                                                                 |
+| `report_published`                               | Dr. Dieter publishes the report         | `reportId` (never its contents)                                                          |
+| `order_confirmed`                                | First payment of an order               | `orderId`, `currency`, `country`, `total`, `paymentPlan`, `installmentCount`, `products` |
+| `order_paid_in_full`                             | Last payment                            | the same                                                                                 |
+| `order_refunded`                                 | Refunded in full                        | the same                                                                                 |
+| `payment_failed`                                 | A payment failed                        | `orderId`, `currency`, `country`, `paymentPlan`                                          |
+| `video_unlocked`                                 | Access to a premium video               | `videoId`, `slug`, `source`                                                              |
+| `video_completed`                                | Watched to 90%                          | `videoId`, `slug`                                                                        |
+| `coaching_enrolled`                              | A place in a 12-week cohort             | `enrolmentId`, `cohortId`, `cohortName`                                                  |
+| `coaching_paused` / `_resumed` / `_left`         | Instalment overdue / paid / place ended | `enrolmentId`, `cohortId` (`status` for left)                                            |
+| `coaching_assignment_reviewed`                   | Dr. Dieter gave feedback                | `week`                                                                                   |
 
 People are known by their account ID only. Guests are counted without a person profile.
 

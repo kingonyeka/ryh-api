@@ -7,14 +7,14 @@
 -- machines that were set up before them.
 
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', svc || '_svc', svc || '_dev')
-FROM unnest(ARRAY['identity', 'consultation', 'commerce', 'learning', 'comms', 'platform', 'video']) AS svc
+FROM unnest(ARRAY['identity', 'consultation', 'commerce', 'coaching', 'comms', 'platform', 'video']) AS svc
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = svc || '_svc')
 \gexec
 
 SELECT format('CREATE DATABASE %I OWNER %I', svc, svc || '_svc')
-FROM unnest(ARRAY['identity', 'consultation', 'commerce', 'learning', 'comms', 'platform', 'video']) AS svc
+FROM unnest(ARRAY['identity', 'consultation', 'commerce', 'coaching', 'comms', 'platform', 'video']) AS svc
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = svc)
 \gexec
 
 -- Nobody but the owner may connect to each database.
-REVOKE CONNECT ON DATABASE identity, consultation, commerce, learning, comms, platform, video FROM PUBLIC;
+REVOKE CONNECT ON DATABASE identity, consultation, commerce, coaching, comms, platform, video FROM PUBLIC;

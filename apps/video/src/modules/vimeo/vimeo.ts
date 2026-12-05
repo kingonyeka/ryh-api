@@ -26,6 +26,12 @@ export interface VideoProvider {
   createUpload(input: { name: string; description: string; size: number }): Promise<UploadTicket>;
   /** An existing Vimeo video: made private and locked to our domains. */
   adopt(id: string, input: { name: string; description: string }): Promise<ProviderVideo>;
+  /** A new private video Vimeo downloads from `link` itself (class recordings). */
+  importFromUrl(input: {
+    name: string;
+    description: string;
+    link: string;
+  }): Promise<{ id: string }>;
   get(id: string): Promise<ProviderVideo>;
 }
 
@@ -130,6 +136,19 @@ export class VimeoProvider implements VideoProvider {
     return { id, uploadUrl: video.upload.upload_link };
   }
 
+  async importFromUrl(input: { name: string; description: string; link: string }) {
+    const video = await this.call<VimeoVideo>('POST', '/me/videos', {
+      upload: { approach: 'pull', link: input.link },
+      name: input.name,
+      description: input.description,
+      privacy: this.privacy(),
+      embed: { title: { name: 'hide', owner: 'hide', portrait: 'hide' } },
+    });
+    const id = idOf(video);
+    await this.allowDomains(id);
+    return { id };
+  }
+
   async adopt(id: string, input: { name: string; description: string }) {
     await this.call('PATCH', `/videos/${id}`, {
       name: input.name,
@@ -192,6 +211,12 @@ export class FakeProvider implements VideoProvider {
     const id = String((this.next += 1));
     this.videos.set(id, this.make(id));
     return Promise.resolve({ id, uploadUrl: `${this.publicApiUrl}/v1/videos/dev-upload/${id}` });
+  }
+
+  importFromUrl(): Promise<{ id: string }> {
+    const id = String((this.next += 1));
+    this.videos.set(id, this.make(id));
+    return Promise.resolve({ id });
   }
 
   adopt(id: string): Promise<ProviderVideo> {
