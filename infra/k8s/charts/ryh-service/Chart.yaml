@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ryh-service
+description: Generic Helm chart used by every RYH microservice (one release per service)
+type: application
+version: 0.1.0
+appVersion: '0.1.0'

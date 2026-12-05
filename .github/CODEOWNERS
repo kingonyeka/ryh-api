@@ -1,0 +1,10 @@
+# Reviews required from these owners (enforced by branch protection on main).
+# Replace the team handles with your GitHub organisation's teams.
+*                         @kaltech/ryh-backend
+/packages/                @kaltech/ryh-backend-leads
+/packages/auth/           @kaltech/ryh-backend-leads @kaltech/ryh-security
+/apps/identity-service/   @kaltech/ryh-backend-leads @kaltech/ryh-security
+/apps/payments-service/   @kaltech/ryh-backend-leads
+/infra/                   @kaltech/ryh-devops
+/.github/                 @kaltech/ryh-devops
+/docs/adr/                @kaltech/ryh-backend-leads

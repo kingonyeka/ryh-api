@@ -1,0 +1,19 @@
+{
+  "name": "@ryh/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end flow tests: every designed user journey, run against the stack",
+  "scripts": {
+    "test": "jest --config jest.config.ts --runInBand",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/testing": "^11.0.0",
+    "@ryh/testing": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "supertest": "^7.0.0"
+  }
+}

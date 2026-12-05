@@ -1,0 +1,17 @@
+# Generated from tools/generators/service/services.json — CD updates image.tag only.
+service:
+  name: media
+  port: 3010
+image:
+  tag: "" # set by CD to the git SHA
+replicaCount: 2
+autoscaling:
+  enabled: false
+env:
+  NODE_ENV: staging
+  LOG_LEVEL: info
+  AUTH_AUDIENCE: ryh-api
+  AUTH_ISSUER: https://auth.staging.reclaimyourhealth.com
+  AUTH_JWKS_URL: http://identity-service.staging.svc.cluster.local:3001/.well-known/jwks.json
+externalSecret:
+  keys: [DATABASE_URL, REDIS_URL, RABBITMQ_URL, MUX_TOKEN_ID, MUX_TOKEN_SECRET, MUX_WEBHOOK_SECRET, MUX_SIGNING_KEY_ID, MUX_SIGNING_PRIVATE_KEY]

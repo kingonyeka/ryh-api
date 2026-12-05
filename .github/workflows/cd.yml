@@ -1,0 +1,90 @@
+name: CD
+
+# GitOps: build once, promote the same immutable image (git SHA) dev → staging → production.
+# CD only changes image tags in infra/k8s/values/<env>/; Argo CD syncs the cluster.
+# Rollback = revert the tag commit (or `argocd app rollback`).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false # never cancel a deploy half-way
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: registry.digitalocean.com/ryh
+
+jobs:
+  affected:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.find.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: find
+        run: echo "services=$(node tools/ci/affected-services.mjs '${{ github.event.before }}' HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish · ${{ matrix.service.name }}
+    needs: affected
+    if: needs.affected.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless image signing
+    strategy:
+      matrix:
+        service: ${{ fromJSON(needs.affected.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: digitalocean/action-doctl@v2
+        with: { token: '${{ secrets.DIGITALOCEAN_TOKEN }}' }
+      - run: doctl registry login --expiry-seconds 1200
+      - uses: docker/setup-buildx-action@v3
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/service.Dockerfile
+          build-args: |
+            SERVICE=${{ matrix.service.name }}
+            PORT=${{ matrix.service.port }}
+            GIT_SHA=${{ github.sha }}
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ matrix.service.name }}-service:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          provenance: mode=max
+          sbom: true
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign the image
+        run: cosign sign --yes ${{ env.REGISTRY }}/${{ matrix.service.name }}-service@${{ steps.build.outputs.digest }}
+
+  deploy-dev:
+    needs: [affected, publish]
+    uses: ./.github/workflows/promote.yml
+    with:
+      environment: dev
+      services: ${{ needs.affected.outputs.services }}
+    secrets: inherit
+
+  deploy-staging:
+    needs: [affected, deploy-dev]
+    uses: ./.github/workflows/promote.yml
+    with:
+      environment: staging
+      services: ${{ needs.affected.outputs.services }}
+    secrets: inherit
+
+  deploy-production:
+    needs: [affected, deploy-staging]
+    uses: ./.github/workflows/promote.yml
+    with:
+      environment: production # protected: requires two approvals in GitHub
+      services: ${{ needs.affected.outputs.services }}
+    secrets: inherit

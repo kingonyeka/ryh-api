@@ -1,0 +1,8 @@
+dist
+coverage
+node_modules
+.turbo
+pnpm-lock.yaml
+*.md.tmp
+# Helm templates are Go templates, not plain YAML
+infra/k8s/charts/*/templates/

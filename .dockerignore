@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/coverage
+**/.turbo
+.git
+.github
+docs
+tests
+*.md
+.env
+.env.*
+!.env.example

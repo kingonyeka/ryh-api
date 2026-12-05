@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as designed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: 'Never paste real client data, health information or secrets here. Use the correlation ID instead.'
+  - type: input
+    id: service
+    attributes: { label: Service, placeholder: 'e.g. scheduling-service' }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: 'And what you expected instead' }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to reproduce }
+    validations: { required: true }
+  - type: input
+    id: correlation
+    attributes: { label: Correlation ID (x-request-id), placeholder: 'from the response or problem details' }
+  - type: dropdown
+    id: env
+    attributes: { label: Environment, options: [local, dev, staging, production] }
+    validations: { required: true }
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        [
+          'S1 · payments, bookings or data at risk',
+          'S2 · a flow is broken',
+          'S3 · degraded or workaround exists',
+          'S4 · cosmetic',
+        ]
+    validations: { required: true }

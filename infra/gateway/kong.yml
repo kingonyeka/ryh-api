@@ -1,0 +1,254 @@
+# Generated from tools/generators/service/services.json — run `pnpm gen:service --docs-only`.
+# Kong declarative config (DB-less). /internal/* routes are deliberately NOT exposed.
+_format_version: '3.0'
+_transform: true
+
+services:
+  - name: identity-service
+    url: http://identity-service:3001
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: identity-public
+        paths: ['/v1/auth']
+        strip_path: false
+      - name: identity-jwks
+        paths: ['/.well-known/jwks.json']
+        strip_path: false
+  - name: client-profile-service
+    url: http://client-profile-service:3002
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: client-profile-public
+        paths: ['/v1/profiles']
+        strip_path: false
+  - name: assessment-service
+    url: http://assessment-service:3003
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: assessment-public
+        paths: ['/v1/assessments']
+        strip_path: false
+  - name: catalogue-service
+    url: http://catalogue-service:3004
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: catalogue-public
+        paths: ['/v1/catalogue']
+        strip_path: false
+  - name: orders-service
+    url: http://orders-service:3005
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: orders-public
+        paths: ['/v1/orders']
+        strip_path: false
+  - name: payments-service
+    url: http://payments-service:3006
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: payments-public
+        paths: ['/v1/payments']
+        strip_path: false
+      - name: payments-webhooks
+        paths: ['/webhooks/stripe', '/webhooks/paypal', '/webhooks/paystack']
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local }
+  - name: scheduling-service
+    url: http://scheduling-service:3007
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: scheduling-public
+        paths: ['/v1/scheduling']
+        strip_path: false
+  - name: consultation-service
+    url: http://consultation-service:3008
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: consultation-public
+        paths: ['/v1/consultations']
+        strip_path: false
+  - name: video-service
+    url: http://video-service:3009
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: video-public
+        paths: ['/v1/video']
+        strip_path: false
+      - name: video-webhooks
+        paths: ['/webhooks/vimeo', '/webhooks/video-payments']
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local }
+  - name: media-service
+    url: http://media-service:3010
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: media-public
+        paths: ['/v1/media']
+        strip_path: false
+      - name: media-webhooks
+        paths: ['/webhooks/mux']
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local }
+  - name: learning-service
+    url: http://learning-service:3011
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: learning-public
+        paths: ['/v1/learning']
+        strip_path: false
+  - name: health-tracking-service
+    url: http://health-tracking-service:3012
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: health-tracking-public
+        paths: ['/v1/tracking']
+        strip_path: false
+  - name: ai-service
+    url: http://ai-service:3013
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: ai-public
+        paths: ['/v1/ai']
+        strip_path: false
+      - name: ai-webhooks
+        paths: ['/webhooks/assemblyai']
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local }
+  - name: messaging-service
+    url: http://messaging-service:3014
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: messaging-public
+        paths: ['/v1/messages']
+        strip_path: false
+  - name: notifications-service
+    url: http://notifications-service:3015
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: notifications-public
+        paths: ['/v1/notifications']
+        strip_path: false
+      - name: notifications-webhooks
+        paths: ['/webhooks/resend', '/webhooks/twilio']
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local }
+  - name: files-service
+    url: http://files-service:3016
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: files-public
+        paths: ['/v1/files']
+        strip_path: false
+  - name: reviews-service
+    url: http://reviews-service:3017
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: reviews-public
+        paths: ['/v1/reviews']
+        strip_path: false
+  - name: analytics-service
+    url: http://analytics-service:3018
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: analytics-public
+        paths: ['/v1/analytics']
+        strip_path: false
+  - name: audit-service
+    url: http://audit-service:3019
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0 # services decide what is safe to retry (idempotency)
+    routes:
+      - name: audit-public
+        paths: ['/v1/audit']
+        strip_path: false
+
+plugins:
+  - name: correlation-id
+    config: { header_name: x-request-id, generator: uuid, echo_downstream: true }
+  - name: request-size-limiting
+    config: { allowed_payload_size: 2, size_unit: megabytes }
+  - name: rate-limiting
+    config: { minute: 300, policy: local, limit_by: ip }
+  - name: cors
+    config:
+      origins: ['http://localhost:3000', 'http://localhost:3100']
+      methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+      headers: [Authorization, Content-Type, Idempotency-Key, x-request-id]
+      exposed_headers: [x-request-id, Idempotent-Replayed, Retry-After]
+      credentials: true
+      max_age: 600
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - 'Strict-Transport-Security: max-age=63072000; includeSubDomains; preload'
+          - 'X-Content-Type-Options: nosniff'
+          - 'Referrer-Policy: no-referrer'
+      remove:
+        headers: [X-Powered-By, Server]

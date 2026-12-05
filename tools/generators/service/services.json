@@ -1,0 +1,1230 @@
+{
+  "$comment": "Source of truth for every microservice. The generator turns each entry into a service skeleton, its README (endpoints, events, config) and its gateway route. Edit here, then run `pnpm gen:service --all`. Auth: public | patient | staff:<permission> | staff | any | service | signature (provider webhook signature).",
+  "services": [
+    {
+      "name": "identity",
+      "title": "Identity & Access",
+      "port": 3001,
+      "prefix": "auth",
+      "phase": 0,
+      "healthData": false,
+      "summary": "Passwordless patient sign-in (magic link + SMS code, optional password), invite-only staff sign-in with email codes, sessions and refresh tokens, roles, permissions, access requests and approvals. Issues RS256 access tokens and publishes the JWKS every other service verifies against.",
+      "owns": [
+        "users",
+        "credentials (hashed)",
+        "sign-in tokens (hashed, single use)",
+        "sessions and refresh tokens",
+        "roles and permissions",
+        "access requests"
+      ],
+      "screens": ["LG·01–05", "P2·14–16", "P2·51", "AD·L1–L3", "AD·14–16", "GA·11–20"],
+      "publishes": [
+        "user.registered",
+        "user.signed_in",
+        "role.changed",
+        "access.requested",
+        "access.granted"
+      ],
+      "consumes": ["order.paid"],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/.well-known/jwks.json",
+          "d": "Public signing keys (JWKS) used by every service to verify access tokens",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/patients/magic-links",
+          "d": "Email a one-time sign-in link (15 min, single use); same response whether or not the account exists",
+          "auth": "public",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/patients/magic-links/verify",
+          "d": "Exchange a sign-in link token for a pending session and send the 6-digit SMS code",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/patients/sms-codes/verify",
+          "d": "Verify the SMS code and start the session (sets access and refresh cookies)",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/patients/password",
+          "d": "Set or change the optional password",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/patients/password/sign-in",
+          "d": "Sign in with email and password (then SMS code)",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/staff/codes",
+          "d": "Email a 6-digit code to an invited staff member",
+          "auth": "public",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/staff/codes/verify",
+          "d": "Verify the staff code; 5 wrong attempts lock sign-in and alert the Super admin",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/tokens/refresh",
+          "d": "Rotate the refresh token and issue a new access token",
+          "auth": "public"
+        },
+        { "m": "POST", "p": "/v1/auth/sign-out", "d": "Revoke the current session", "auth": "any" },
+        { "m": "GET", "p": "/v1/auth/me", "d": "Current principal, roles and permissions", "auth": "any" },
+        {
+          "m": "POST",
+          "p": "/internal/v1/patients",
+          "d": "Find or create a patient by email at booking or checkout",
+          "auth": "service",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/auth/staff",
+          "d": "List team members and their roles",
+          "auth": "staff:team:manage"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/staff/invitations",
+          "d": "Invite a staff member with a role",
+          "auth": "staff:team:manage",
+          "idem": true
+        },
+        {
+          "m": "PATCH",
+          "p": "/v1/auth/staff/{userId}/roles",
+          "d": "Change a member's roles",
+          "auth": "staff:team:manage"
+        },
+        { "m": "GET", "p": "/v1/auth/roles", "d": "Roles and the permission matrix", "auth": "staff" },
+        {
+          "m": "POST",
+          "p": "/v1/auth/roles",
+          "d": "Create a custom role",
+          "auth": "staff:team:manage",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/access-requests",
+          "d": "Request a permission outside one's role",
+          "auth": "staff",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/auth/access-requests/{requestId}/decision",
+          "d": "Approve or decline an access request",
+          "auth": "staff:team:manage"
+        }
+      ],
+      "env": ["JWT_PRIVATE_KEY_PEM", "JWT_KEY_ID", "MAGIC_LINK_BASE_URL", "TWILIO_VERIFY_SERVICE_SID"]
+    },
+    {
+      "name": "client-profile",
+      "title": "Client Profile",
+      "port": 3002,
+      "prefix": "profiles",
+      "phase": 1,
+      "healthData": true,
+      "summary": "Patient demographics, contact details, time zone, assigned doctor, time-stamped consents (AI notes, recording, marketing, review sharing) and care-team-only notes.",
+      "owns": ["profiles", "consent records (append-only, versioned)", "care-team notes"],
+      "screens": ["P2·22", "P2·45", "AD·03"],
+      "publishes": ["profile.updated", "consent.granted", "consent.revoked"],
+      "consumes": ["user.registered", "assessment.completed"],
+      "endpoints": [
+        { "m": "GET", "p": "/v1/profiles/me", "d": "My profile", "auth": "patient" },
+        {
+          "m": "PATCH",
+          "p": "/v1/profiles/me",
+          "d": "Update name, mobile, time zone, notification preferences",
+          "auth": "patient"
+        },
+        { "m": "GET", "p": "/v1/profiles/me/consents", "d": "My consent history", "auth": "patient" },
+        {
+          "m": "POST",
+          "p": "/v1/profiles/me/consents",
+          "d": "Grant or revoke a consent (AI notes, recording, marketing, review sharing) with a time stamp",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/profiles/{patientId}",
+          "d": "Patient profile for the care team (assigned physicians only)",
+          "auth": "staff:patients:read"
+        },
+        {
+          "m": "PATCH",
+          "p": "/v1/profiles/{patientId}/assignment",
+          "d": "Assign a physician",
+          "auth": "staff:consultations:manage"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/profiles/{patientId}/notes",
+          "d": "Add a care-team-only note",
+          "auth": "staff:clinical:read",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/profiles",
+          "d": "Search patients (filters: consultation only, course only, both)",
+          "auth": "staff:patients:read"
+        }
+      ],
+      "env": []
+    },
+    {
+      "name": "assessment",
+      "title": "Assessment",
+      "port": 3003,
+      "prefix": "assessments",
+      "phase": 1,
+      "healthData": true,
+      "summary": "Anonymous free assessment with autosave, live BMI, versioned scoring (score of 32, level, six drivers, readiness), recommended consultation, and the program safety check.",
+      "owns": ["assessment sessions", "answers", "scores", "scoring rule versions", "safety-check results"],
+      "screens": ["P2·01–P2·10B", "PC·04–05"],
+      "publishes": ["assessment.completed", "safety.flagged"],
+      "consumes": ["user.registered"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/assessments",
+          "d": "Start an anonymous assessment session (sets session cookie)",
+          "auth": "public",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/assessments/current",
+          "d": "Resume the current session with saved answers",
+          "auth": "public"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/assessments/current/answers/{questionId}",
+          "d": "Save one answer (autosave, upsert)",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/assessments/current/submit",
+          "d": "Score the answers and return the Metabolic-Weight Profile and recommendation",
+          "auth": "public",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/internal/v1/assessments/{sessionId}/link",
+          "d": "Link an anonymous session to a patient after payment",
+          "auth": "service",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/assessments/safety-checks",
+          "d": "Submit the 4-question program safety check; any yes blocks checkout",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/assessments/patients/{patientId}",
+          "d": "Assessment snapshot for the care team",
+          "auth": "staff:clinical:read"
+        }
+      ],
+      "env": ["ASSESSMENT_SESSION_TTL_DAYS"]
+    },
+    {
+      "name": "catalogue",
+      "title": "Catalogue & Pricing",
+      "port": 3004,
+      "prefix": "catalogue",
+      "phase": 1,
+      "healthData": false,
+      "summary": "Consultation types and prices (and whether each is credited to the program), the 12-week program and self-paced courses, payment plans, promo codes, credit rules and deadlines.",
+      "owns": ["products", "prices", "payment plans", "promo codes", "credit rules"],
+      "screens": ["AD·17", "L·B2", "P2·10"],
+      "publishes": ["product.published", "price.changed"],
+      "consumes": [],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/catalogue/consultation-types",
+          "d": "Bookable consultation types with price, length and credit flag",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/catalogue/products",
+          "d": "Program and courses with prices and payment plans",
+          "auth": "public"
+        },
+        { "m": "GET", "p": "/v1/catalogue/products/{slug}", "d": "One product", "auth": "public" },
+        {
+          "m": "POST",
+          "p": "/v1/catalogue/promo-codes/validate",
+          "d": "Check a promo code for a product",
+          "auth": "any"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/catalogue/consultation-types/{typeId}",
+          "d": "Edit a consultation type's price, length and credit flag",
+          "auth": "staff:settings:manage"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/catalogue/products",
+          "d": "Create a product",
+          "auth": "staff:settings:manage",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/catalogue/promo-codes",
+          "d": "Create a promo code",
+          "auth": "staff:settings:manage",
+          "idem": true
+        }
+      ],
+      "env": []
+    },
+    {
+      "name": "orders",
+      "title": "Orders & Checkout",
+      "port": 3005,
+      "prefix": "orders",
+      "phase": 1,
+      "healthData": false,
+      "summary": "Checkout, order state machine, the $149 credit ledger, promo codes, tax, receipts, refund requests and policy, and payment links for bookings made by staff.",
+      "owns": ["orders", "order lines", "credit ledger", "receipts", "refund requests"],
+      "screens": ["PC·06–12", "L·A3", "AD·06"],
+      "publishes": ["order.paid", "order.cancelled", "credit.issued", "credit.expired", "refund.requested"],
+      "consumes": ["payment.succeeded", "payment.failed", "refund.succeeded", "booking.held"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/orders",
+          "d": "Create an order (consultation, program or course) and its payment",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/orders/{orderId}",
+          "d": "Order status (polled by the processing screen)",
+          "auth": "any"
+        },
+        { "m": "GET", "p": "/v1/orders/me", "d": "My purchases and receipts", "auth": "patient" },
+        {
+          "m": "GET",
+          "p": "/v1/orders/me/credits",
+          "d": "My credits and their deadlines",
+          "auth": "patient"
+        },
+        { "m": "GET", "p": "/v1/orders/{orderId}/receipt", "d": "Receipt PDF link", "auth": "any" },
+        {
+          "m": "POST",
+          "p": "/v1/orders/payment-links",
+          "d": "Create a payment link for a staff booking",
+          "auth": "staff:consultations:manage",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/orders/{orderId}/refunds",
+          "d": "Request a refund (checked against policy and permission)",
+          "auth": "staff:refunds:issue",
+          "idem": true
+        }
+      ],
+      "env": ["CREDIT_VALID_DAYS"]
+    },
+    {
+      "name": "payments",
+      "title": "Payments",
+      "port": 3006,
+      "prefix": "payments",
+      "phase": 1,
+      "healthData": false,
+      "summary": "Stripe (card, Apple Pay, Google Pay, instalment plans), PayPal and Paystack behind one adapter; 3-D Secure; signed webhooks; refunds; payouts; reconciliation and transactions export.",
+      "owns": [
+        "payment attempts",
+        "provider references",
+        "webhook log",
+        "instalment schedules",
+        "payments ledger"
+      ],
+      "screens": ["P2·13", "P2·13b", "P2·50", "AD·04"],
+      "publishes": ["payment.succeeded", "payment.failed", "instalment.due", "refund.succeeded"],
+      "consumes": ["refund.requested"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/internal/v1/payments",
+          "d": "Create a payment for an order (Stripe PaymentIntent, PayPal order or Paystack transaction)",
+          "auth": "service",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/stripe",
+          "d": "Stripe events; signature verified, stored once, acknowledged fast",
+          "auth": "signature"
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/paypal",
+          "d": "PayPal events; verified with PayPal's verify-signature API",
+          "auth": "signature"
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/paystack",
+          "d": "Paystack events; HMAC SHA-512 signature verified",
+          "auth": "signature"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/payments/transactions",
+          "d": "All payments with filters and CSV export",
+          "auth": "staff:transactions:read"
+        },
+        { "m": "GET", "p": "/v1/payments/me/methods", "d": "My saved cards", "auth": "patient" }
+      ],
+      "env": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "PAYPAL_CLIENT_ID",
+        "PAYPAL_CLIENT_SECRET",
+        "PAYPAL_WEBHOOK_ID",
+        "PAYSTACK_SECRET_KEY"
+      ]
+    },
+    {
+      "name": "scheduling",
+      "title": "Scheduling & Booking",
+      "port": 3007,
+      "prefix": "scheduling",
+      "phase": 1,
+      "healthData": false,
+      "summary": "Availability for several doctors, time zones, 10-minute slot holds, booking, staff booking on a patient's behalf, reschedule and cancel rules (inside 24 hours), join window, running-late status, reminders and calendar files.",
+      "owns": ["availability", "slots", "holds", "bookings", "booking policies"],
+      "screens": ["P2·11", "P2·49", "RS·01–06", "AD·05–06", "GA·05"],
+      "publishes": [
+        "booking.held",
+        "booking.confirmed",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "doctor.running_late"
+      ],
+      "consumes": ["order.paid", "order.cancelled"],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/scheduling/slots",
+          "d": "Open slots by type, doctor and week, in the caller's time zone",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/scheduling/holds",
+          "d": "Hold a slot for 10 minutes (returns the expiry the countdown reads)",
+          "auth": "public",
+          "idem": true
+        },
+        { "m": "DELETE", "p": "/v1/scheduling/holds/{holdId}", "d": "Release a hold", "auth": "public" },
+        {
+          "m": "GET",
+          "p": "/v1/scheduling/bookings/me",
+          "d": "My upcoming and past bookings",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/scheduling/bookings/{bookingId}/reschedule",
+          "d": "Move a booking (old slot released only when the new one is confirmed)",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/scheduling/bookings/{bookingId}/cancel",
+          "d": "Cancel a booking (24-hour policy applies)",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/scheduling/bookings/{bookingId}/calendar.ics",
+          "d": "Calendar file",
+          "auth": "any"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/scheduling/calendar",
+          "d": "Team calendar across doctors",
+          "auth": "staff:consultations:read_all"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/scheduling/doctors/{doctorId}/availability",
+          "d": "Set a doctor's availability",
+          "auth": "staff:consultations:manage"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/scheduling/bookings/{bookingId}/running-late",
+          "d": "Publish a new estimated start",
+          "auth": "staff:consultations:manage"
+        }
+      ],
+      "env": ["HOLD_TTL_SECONDS", "JOIN_WINDOW_MINUTES"]
+    },
+    {
+      "name": "consultation",
+      "title": "Consultation",
+      "port": 3008,
+      "prefix": "consultations",
+      "phase": 1,
+      "healthData": true,
+      "summary": "Session lifecycle, waiting room and admit, questions before and during the call, raised hands, shared cards, consent changes mid-call, AI report drafts, section-by-section review, physician checklist, approval and signature, and recommendations.",
+      "owns": [
+        "sessions",
+        "questions",
+        "shared cards",
+        "reports and versions",
+        "signatures",
+        "recommendations"
+      ],
+      "screens": ["P2·20–33", "F11·B", "GA·06", "AD·07", "C·A", "C·B"],
+      "publishes": ["consultation.started", "consultation.ended", "report.approved", "recommendation.added"],
+      "consumes": ["booking.confirmed", "report.drafted", "recording.ready", "consent.revoked"],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/consultations/me",
+          "d": "My consultations, recordings and recommendations",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/{sessionId}/waiting-room",
+          "d": "Enter the waiting room (device check and consent done)",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/{sessionId}/admit",
+          "d": "Admit the patient and join",
+          "auth": "staff:consultations:manage"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/{sessionId}/questions",
+          "d": "Send a question before or during the call",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/{sessionId}/cards",
+          "d": "Share a card (e.g. \"Your BMI\") with the patient; saved to the report",
+          "auth": "staff:consultations:manage",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/{sessionId}/end",
+          "d": "End the call",
+          "auth": "staff:consultations:manage"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/consultations/reports/pending",
+          "d": "AI drafts waiting for a physician",
+          "auth": "staff:reports:approve"
+        },
+        {
+          "m": "PATCH",
+          "p": "/v1/consultations/reports/{reportId}/sections/{sectionId}",
+          "d": "Edit a section and mark it reviewed (edits are logged)",
+          "auth": "staff:reports:approve"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/consultations/reports/{reportId}/approve",
+          "d": "Complete the checklist, sign and publish the report",
+          "auth": "staff:reports:approve",
+          "idem": true
+        },
+        { "m": "GET", "p": "/v1/consultations/reports/me", "d": "My approved reports", "auth": "patient" },
+        {
+          "m": "GET",
+          "p": "/v1/consultations/reports/{reportId}/pdf",
+          "d": "Report PDF with reference number",
+          "auth": "any"
+        }
+      ],
+      "env": ["REPORT_SLA_HOURS"]
+    },
+    {
+      "name": "video",
+      "title": "Video Streaming",
+      "port": 3009,
+      "prefix": "video",
+      "phase": 1,
+      "healthData": false,
+      "summary": "Vimeo-hosted video uploads, free videos, ad/trailer previews, paid unlocks, permanent library access, streaming and downloads.",
+      "owns": ["videos", "ad previews", "purchases", "entitlements"],
+      "screens": ["VOD·01–06"],
+      "publishes": ["video.uploaded", "video.ready", "video.access_granted"],
+      "consumes": ["order.paid", "refund.succeeded"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/video/videos/uploads",
+          "d": "Create a Vimeo TUS upload ticket and register video metadata (free, ad, or premium)",
+          "auth": "staff:courses:edit",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/videos",
+          "d": "List published videos with pricing, preview metadata and caller access status",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/ads",
+          "d": "List published ad/preview videos users can preview before paying",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/videos/{videoId}",
+          "d": "Get public video details and preview metadata",
+          "auth": "public"
+        },
+        {
+          "m": "PATCH",
+          "p": "/v1/video/videos/{videoId}",
+          "d": "Update video metadata, tier, pricing, linked preview ad or download policy",
+          "auth": "staff:courses:edit"
+        },
+        {
+          "m": "DELETE",
+          "p": "/v1/video/videos/{videoId}",
+          "d": "Delete a video from the service and Vimeo",
+          "auth": "staff:courses:edit"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/video/videos/{videoId}/sync",
+          "d": "Sync transcode status, streaming URLs and download links from Vimeo",
+          "auth": "staff:courses:edit"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/videos/{videoId}/preview",
+          "d": "Watch the video's preview or chosen favorite ad before paying",
+          "auth": "public"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/video/videos/{videoId}/checkout",
+          "d": "Start a purchase for a premium video",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/video/purchases/{purchaseId}/confirm",
+          "d": "Verify payment completion and grant permanent access",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/videos/{videoId}/stream",
+          "d": "Stream a free video or a paid premium video (embed, HLS and progressive files)",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/videos/{videoId}/download",
+          "d": "Get Vimeo download links for a free or entitled premium video",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/video/me/library",
+          "d": "List all premium videos the signed-in user has permanently unlocked",
+          "auth": "any"
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/vimeo",
+          "d": "Vimeo transcode and upload completion webhook",
+          "auth": "signature"
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/video-payments",
+          "d": "Signed payment webhook that unlocks purchased premium videos",
+          "auth": "signature"
+        }
+      ],
+      "env": ["VIMEO_ACCESS_TOKEN", "VIMEO_WEBHOOK_SECRET", "PAYMENT_WEBHOOK_SECRET"]
+    },
+    {
+      "name": "media",
+      "title": "Media & Streaming",
+      "port": 3010,
+      "prefix": "media",
+      "phase": 2,
+      "healthData": false,
+      "summary": "Lesson and recording uploads (up to 4 GB), versions (replace a live video safely), transcoding, signed playback, AI-drafted captions and transcripts reviewed by a person, downloadable PDFs.",
+      "owns": ["assets", "versions", "renditions", "captions", "transcripts"],
+      "screens": ["GA·09", "AD·11", "L·A6"],
+      "publishes": ["media.ready", "captions.drafted"],
+      "consumes": ["content.published"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/media/uploads",
+          "d": "Start a direct upload (returns a provider upload URL)",
+          "auth": "staff:courses:edit",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/media/assets/{assetId}",
+          "d": "Asset status, versions and captions",
+          "auth": "staff:courses:edit"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/media/assets/{assetId}/playback-tokens",
+          "d": "Signed playback URL (entitlement checked with Learning)",
+          "auth": "any"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/media/assets/{assetId}/captions",
+          "d": "Save reviewed captions",
+          "auth": "staff:courses:edit"
+        },
+        { "m": "POST", "p": "/webhooks/mux", "d": "Transcoding events", "auth": "signature" }
+      ],
+      "env": [
+        "MUX_TOKEN_ID",
+        "MUX_TOKEN_SECRET",
+        "MUX_WEBHOOK_SECRET",
+        "MUX_SIGNING_KEY_ID",
+        "MUX_SIGNING_PRIVATE_KEY"
+      ]
+    },
+    {
+      "name": "learning",
+      "title": "Learning",
+      "port": 3011,
+      "prefix": "learning",
+      "phase": 2,
+      "healthData": false,
+      "summary": "Programs and courses, modules and lessons, free previews, enrolments and lifetime access, Monday unlocks, progress, quizzes, points, streaks, badges, habits, daily cards, private notes, Q&A, announcements, assignments, certificates, curriculum builder and clinical review before publishing.",
+      "owns": [
+        "courses",
+        "modules",
+        "lessons",
+        "enrolments",
+        "progress",
+        "quiz results",
+        "notes",
+        "Q&A",
+        "assignments",
+        "certificates"
+      ],
+      "screens": [
+        "Learning Module page",
+        "L·A1–A8",
+        "L·B1–B4",
+        "PC·01–03",
+        "PC·09–11",
+        "AD·08–13",
+        "GA·07–10",
+        "GA·14"
+      ],
+      "publishes": [
+        "enrolment.activated",
+        "week.unlocked",
+        "lesson.completed",
+        "course.completed",
+        "content.submitted",
+        "content.published"
+      ],
+      "consumes": ["order.paid", "refund.succeeded", "media.ready"],
+      "endpoints": [
+        { "m": "GET", "p": "/v1/learning/courses", "d": "Courses with my access state", "auth": "public" },
+        {
+          "m": "GET",
+          "p": "/v1/learning/courses/{courseId}",
+          "d": "Course page, modules and free previews",
+          "auth": "public"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/learning/me",
+          "d": "My learning: enrolments, progress, streaks",
+          "auth": "patient"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/learning/lessons/{lessonId}/progress",
+          "d": "Report watch progress (highest value wins)",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/quizzes/{quizId}/answers",
+          "d": "Answer a quiz question",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/habits/{habitId}/logs",
+          "d": "Log today's habit",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/lessons/{lessonId}/notes",
+          "d": "Add a private time-stamped note",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/lessons/{lessonId}/questions",
+          "d": "Ask a question on a lesson",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/assignments/{assignmentId}/submissions",
+          "d": "Submit an assignment",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/learning/certificates/{enrolmentId}",
+          "d": "Certificate PDF",
+          "auth": "patient"
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/learning/me/schedule",
+          "d": "Learning days, reminder time and channel",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/admin/courses",
+          "d": "Create a course (draft)",
+          "auth": "staff:courses:edit",
+          "idem": true
+        },
+        {
+          "m": "PUT",
+          "p": "/v1/learning/admin/courses/{courseId}/curriculum",
+          "d": "Save the curriculum (modules and lesson order)",
+          "auth": "staff:courses:edit"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/admin/content/{contentId}/submit",
+          "d": "Submit for clinical review and approval",
+          "auth": "staff:courses:edit",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/learning/admin/content/{contentId}/publish",
+          "d": "Publish approved content",
+          "auth": "staff:courses:publish",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/learning/admin/submissions",
+          "d": "Assignment review queue",
+          "auth": "staff:assignments:review"
+        }
+      ],
+      "env": []
+    },
+    {
+      "name": "health-tracking",
+      "title": "Health Tracking",
+      "port": 3012,
+      "prefix": "tracking",
+      "phase": 3,
+      "healthData": true,
+      "summary": "Weight, waist, feeling and notes; milestones and streaks; history and CSV export; weekly check-ins; symptom reports that alert the care team; data shared with the physician.",
+      "owns": ["measurements", "check-ins", "symptom reports"],
+      "screens": ["WJ·01–06", "P2·47–48", "HD·A1–B2"],
+      "publishes": ["weight.logged", "milestone.reached", "checkin.completed", "symptom.reported"],
+      "consumes": ["enrolment.activated"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/tracking/weights",
+          "d": "Log weight (and optional waist, feeling, note); unlikely values need confirmation",
+          "auth": "patient",
+          "idem": true
+        },
+        { "m": "PATCH", "p": "/v1/tracking/weights/{entryId}", "d": "Edit an entry", "auth": "patient" },
+        { "m": "GET", "p": "/v1/tracking/weights", "d": "History, trend and milestones", "auth": "patient" },
+        { "m": "GET", "p": "/v1/tracking/weights.csv", "d": "Export history as CSV", "auth": "patient" },
+        {
+          "m": "PUT",
+          "p": "/v1/tracking/checkins/{week}",
+          "d": "Save or finish the weekly check-in",
+          "auth": "patient"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/tracking/symptoms",
+          "d": "Report a symptom (urgent care-team alert)",
+          "auth": "patient",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/tracking/patients/{patientId}",
+          "d": "Patient's trend for the physician",
+          "auth": "staff:clinical:read"
+        }
+      ],
+      "env": []
+    },
+    {
+      "name": "ai",
+      "title": "AI",
+      "port": 3013,
+      "prefix": "ai",
+      "phase": 1,
+      "healthData": true,
+      "summary": "Transcription, report drafting by section with transcript sources, assessment narrative, caption and transcript drafts for lessons, translation. Internal only: nothing reaches a patient without human approval.",
+      "owns": ["transcripts", "drafts with model and prompt versions"],
+      "screens": ["GA·06", "AD·07"],
+      "publishes": ["transcript.ready", "report.drafted"],
+      "consumes": ["recording.ready", "media.ready"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/internal/v1/ai/transcriptions",
+          "d": "Transcribe a recording (consent checked)",
+          "auth": "service",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/internal/v1/ai/report-drafts",
+          "d": "Draft a consultation report by section with sources",
+          "auth": "service",
+          "idem": true
+        },
+        { "m": "GET", "p": "/internal/v1/ai/jobs/{jobId}", "d": "Job status", "auth": "service" },
+        { "m": "POST", "p": "/webhooks/assemblyai", "d": "Transcription completed", "auth": "signature" }
+      ],
+      "env": ["ASSEMBLYAI_API_KEY", "OPENAI_API_KEY", "AI_PROMPT_VERSION"]
+    },
+    {
+      "name": "messaging",
+      "title": "Messaging",
+      "port": 3014,
+      "prefix": "messages",
+      "phase": 2,
+      "healthData": true,
+      "summary": "Patient and care-team threads by topic (report, billing), attachments, read receipts, response-time targets and scripted coach check-ins, delivered in real time over WebSockets.",
+      "owns": ["threads", "messages", "coach scripts"],
+      "screens": ["P2·33", "P2·43", "LC·05"],
+      "publishes": ["message.sent", "message.overdue"],
+      "consumes": ["report.approved", "feedback.negative", "symptom.reported"],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/messages/threads",
+          "d": "My threads (patient) or inbox (care team)",
+          "auth": "any"
+        },
+        {
+          "m": "POST",
+          "p": "/v1/messages/threads",
+          "d": "Start a thread on a topic",
+          "auth": "any",
+          "idem": true
+        },
+        { "m": "GET", "p": "/v1/messages/threads/{threadId}", "d": "Messages in a thread", "auth": "any" },
+        {
+          "m": "POST",
+          "p": "/v1/messages/threads/{threadId}/messages",
+          "d": "Send a message (client-generated ID)",
+          "auth": "any",
+          "idem": true
+        },
+        { "m": "POST", "p": "/v1/messages/threads/{threadId}/read", "d": "Mark as read", "auth": "any" }
+      ],
+      "env": ["REPLY_SLA_BUSINESS_HOURS"]
+    },
+    {
+      "name": "notifications",
+      "title": "Notifications",
+      "port": 3015,
+      "prefix": "notifications",
+      "phase": 0,
+      "healthData": false,
+      "summary": "Email (Resend), SMS (Twilio), in-app and push; templates; reminders; preferences per channel, days and time; delivery tracking and retries. Messages never carry health detail.",
+      "owns": ["templates", "preferences", "delivery log", "in-app feed"],
+      "screens": ["P2·14–15", "P2·44", "LG·04–05", "PC·11"],
+      "publishes": ["notification.sent", "notification.failed"],
+      "consumes": [
+        "user.registered",
+        "booking.confirmed",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "report.approved",
+        "order.paid",
+        "refund.succeeded",
+        "week.unlocked",
+        "message.sent",
+        "doctor.running_late"
+      ],
+      "endpoints": [
+        { "m": "GET", "p": "/v1/notifications", "d": "My in-app notifications feed", "auth": "any" },
+        {
+          "m": "POST",
+          "p": "/v1/notifications/{notificationId}/read",
+          "d": "Mark a notification as read",
+          "auth": "any"
+        },
+        { "m": "GET", "p": "/v1/notifications/preferences", "d": "My channel preferences", "auth": "any" },
+        {
+          "m": "PUT",
+          "p": "/v1/notifications/preferences",
+          "d": "Update channel, days, time and quiet hours",
+          "auth": "any"
+        },
+        {
+          "m": "POST",
+          "p": "/internal/v1/notifications",
+          "d": "Send a templated notification (used by services that need a direct send, e.g. sign-in links)",
+          "auth": "service",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/webhooks/resend",
+          "d": "Email delivery events (delivered, bounced)",
+          "auth": "signature"
+        },
+        { "m": "POST", "p": "/webhooks/twilio", "d": "SMS status callbacks", "auth": "signature" }
+      ],
+      "env": [
+        "RESEND_API_KEY",
+        "RESEND_WEBHOOK_SECRET",
+        "EMAIL_FROM",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+        "TWILIO_MESSAGING_SERVICE_SID"
+      ]
+    },
+    {
+      "name": "files",
+      "title": "Files & Documents",
+      "port": 3016,
+      "prefix": "files",
+      "phase": 0,
+      "healthData": false,
+      "summary": "Uploads with pre-signed URLs, malware scanning before anyone can open a file, PDF generation (reports, receipts, certificates, notes) and short-lived signed download links.",
+      "owns": ["file metadata (files live in object storage)"],
+      "screens": ["AD·12–13", "F11·B", "PC·12"],
+      "publishes": ["file.uploaded", "file.scanned"],
+      "consumes": [],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/files/uploads",
+          "d": "Get a pre-signed upload URL (type and size limits enforced)",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "POST",
+          "p": "/v1/files/{fileId}/complete",
+          "d": "Confirm the upload and queue the malware scan",
+          "auth": "any",
+          "idem": true
+        },
+        {
+          "m": "GET",
+          "p": "/v1/files/{fileId}/download-url",
+          "d": "Signed download link (15 min); refused until the scan is clean",
+          "auth": "any"
+        },
+        {
+          "m": "POST",
+          "p": "/internal/v1/files/pdfs",
+          "d": "Render a PDF from a template (receipt, report, certificate)",
+          "auth": "service",
+          "idem": true
+        }
+      ],
+      "env": [
+        "S3_ENDPOINT",
+        "S3_REGION",
+        "S3_BUCKET",
+        "S3_ACCESS_KEY_ID",
+        "S3_SECRET_ACCESS_KEY",
+        "CLAMAV_HOST",
+        "PDF_RENDERER_URL"
+      ]
+    },
+    {
+      "name": "reviews",
+      "title": "Reviews & Feedback",
+      "port": 3017,
+      "prefix": "reviews",
+      "phase": 2,
+      "healthData": false,
+      "summary": "Ratings, NPS, what went well, optional public reviews (first name and initial only), hide or edit later, poor-rating follow-up to the care team, lesson ratings.",
+      "owns": ["reviews", "feedback", "publish consent"],
+      "screens": ["RV·01–05"],
+      "publishes": ["review.submitted", "feedback.negative"],
+      "consumes": ["consultation.ended"],
+      "endpoints": [
+        {
+          "m": "POST",
+          "p": "/v1/reviews",
+          "d": "Rate a consultation (one per visit)",
+          "auth": "patient",
+          "idem": true
+        },
+        { "m": "PATCH", "p": "/v1/reviews/{reviewId}", "d": "Edit or hide my review", "auth": "patient" },
+        {
+          "m": "GET",
+          "p": "/v1/reviews/public",
+          "d": "Published reviews for landing pages",
+          "auth": "public"
+        }
+      ],
+      "env": []
+    },
+    {
+      "name": "analytics",
+      "title": "Reports & Analytics",
+      "port": 3018,
+      "prefix": "analytics",
+      "phase": 3,
+      "healthData": false,
+      "summary": "Admin overview (revenue, bookings, active patients, course performance), finance reports, landing-page stats and server-side ad conversions without health data. Built from events (read models).",
+      "owns": ["read models built from events"],
+      "screens": ["AD·01", "GA·01", "AD·08"],
+      "publishes": ["conversion.sent"],
+      "consumes": [
+        "order.paid",
+        "refund.succeeded",
+        "booking.confirmed",
+        "enrolment.activated",
+        "course.completed",
+        "user.registered"
+      ],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/analytics/overview",
+          "d": "Admin overview numbers",
+          "auth": "staff:transactions:read"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/analytics/revenue",
+          "d": "Revenue by month and source",
+          "auth": "staff:transactions:read"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/analytics/courses",
+          "d": "Enrolments and completion by course",
+          "auth": "staff:courses:edit"
+        }
+      ],
+      "env": [
+        "META_PIXEL_ID",
+        "META_CAPI_TOKEN",
+        "GOOGLE_ADS_CUSTOMER_ID",
+        "TIKTOK_PIXEL_ID",
+        "TIKTOK_ACCESS_TOKEN"
+      ]
+    },
+    {
+      "name": "audit",
+      "title": "Audit",
+      "port": 3019,
+      "prefix": "audit",
+      "phase": 0,
+      "healthData": true,
+      "summary": "Append-only, read-only log of health-data access and changes, approvals, role changes, refunds and exports. Consumes every event; entries can never be edited or deleted. CSV export.",
+      "owns": ["audit events (write once, retained at least 6 years)"],
+      "screens": ["GA·21"],
+      "publishes": [],
+      "consumes": ["*"],
+      "endpoints": [
+        {
+          "m": "GET",
+          "p": "/v1/audit/events",
+          "d": "Search the audit log (who, module, action, time range)",
+          "auth": "staff:audit:read"
+        },
+        {
+          "m": "GET",
+          "p": "/v1/audit/events.csv",
+          "d": "Export the filtered log as CSV (the export itself is audited)",
+          "auth": "staff:audit:read"
+        },
+        {
+          "m": "POST",
+          "p": "/internal/v1/audit/events",
+          "d": "Record an access event that is not otherwise an event (e.g. a record viewed)",
+          "auth": "service",
+          "idem": true
+        }
+      ],
+      "env": ["AUDIT_RETENTION_YEARS"]
+    }
+  ]
+}

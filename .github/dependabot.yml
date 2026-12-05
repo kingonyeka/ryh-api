@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 10
+    commit-message: { prefix: 'build(deps)' }
+    groups:
+      nestjs: { patterns: ['@nestjs/*'] }
+      lint-and-test:
+        { patterns: ['eslint*', '@eslint/*', 'typescript-eslint', 'jest', 'ts-jest', '@types/*', 'prettier'] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: 'ci(deps)' }
+  - package-ecosystem: docker
+    directory: /infra/docker
+    schedule: { interval: weekly }
+    commit-message: { prefix: 'build(deps)' }
+  - package-ecosystem: terraform
+    directory: /infra/terraform/modules/platform
+    schedule: { interval: weekly }
+    commit-message: { prefix: 'build(deps)' }

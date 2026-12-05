@@ -1,0 +1,41 @@
+name: Promote
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      services: { type: string, required: true }
+
+jobs:
+  promote:
+    name: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }} # protection rules (approvals) apply here
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Set image tags for the affected services
+        run: |
+          echo '${{ inputs.services }}' | jq -r '.[].name' | while read -r svc; do
+            file="infra/k8s/values/${{ inputs.environment }}/${svc}.yaml"
+            sed -i -E "s|^(  tag: ).*|\1\"${{ github.sha }}\" # set by CD|" "$file"
+          done
+      - name: Commit the promotion (Argo CD syncs from this commit)
+        run: |
+          git config user.name "ryh-deploy-bot"
+          git config user.email "deploy-bot@users.noreply.github.com"
+          git add infra/k8s/values/${{ inputs.environment }}
+          git diff --cached --quiet && exit 0
+          git commit -m "ci(cd): promote ${GITHUB_SHA::7} to ${{ inputs.environment }} [skip ci]"
+          git pull --rebase && git push
+      - name: Wait for rollout and smoke-test through the gateway
+        env:
+          GATEWAY: ${{ vars.GATEWAY_URL }}
+        run: |
+          sleep 60
+          echo '${{ inputs.services }}' | jq -r '.[].name' | while read -r svc; do
+            prefix=$(jq -r --arg s "$svc" '.services[] | select(.name==$s) | .prefix' tools/generators/service/services.json)
+            curl -fsS --retry 10 --retry-delay 6 "$GATEWAY/v1/${prefix}/meta" >/dev/null
+          done

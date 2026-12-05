@@ -1,0 +1,19 @@
+{
+  "name": "@ryh/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Event catalogue and payload schemas shared between producers and consumers",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "jest",
+    "test:cov": "jest --coverage",
+    "clean": "rm -rf dist coverage"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
+  }
+}

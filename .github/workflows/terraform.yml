@@ -1,0 +1,44 @@
+name: Terraform
+
+on:
+  pull_request:
+    paths: ['infra/terraform/**']
+  push:
+    branches: [main]
+    paths: ['infra/terraform/**']
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  terraform:
+    strategy:
+      matrix:
+        environment: [staging, production]
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && matrix.environment || '' }}
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/${{ matrix.environment }}
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive ../..
+      - run: terraform init -input=false
+      - run: terraform validate
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - id: plan
+        run: terraform plan -input=false -no-color -out=tfplan
+      - name: Apply (main only, behind the environment's approval)
+        if: github.event_name == 'push'
+        run: terraform apply -input=false tfplan

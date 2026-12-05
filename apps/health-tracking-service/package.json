@@ -1,0 +1,44 @@
+{
+  "name": "@ryh/health-tracking-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Health Tracking microservice",
+  "main": "dist/main.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "dev": "node --env-file-if-exists=../../.env --env-file-if-exists=.env --watch --require ts-node/register/transpile-only src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "test": "jest",
+    "test:cov": "jest --coverage",
+    "clean": "rm -rf dist coverage"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/swagger": "^11.0.0",
+    "@ryh/auth": "workspace:*",
+    "@ryh/config": "workspace:*",
+    "@ryh/contracts": "workspace:*",
+    "@ryh/errors": "workspace:*",
+    "@ryh/health": "workspace:*",
+    "@ryh/idempotency": "workspace:*",
+    "@ryh/logger": "workspace:*",
+    "@ryh/messaging": "workspace:*",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "helmet": "^8.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.0.0",
+    "@ryh/testing": "workspace:*"
+  }
+}

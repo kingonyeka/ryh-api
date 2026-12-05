@@ -1,0 +1,45 @@
+# Defaults for every service. Per-service and per-environment overrides live in
+# infra/k8s/values/<environment>/<service>.yaml. CD sets image.tag to the git SHA.
+service:
+  name: '' # e.g. identity  (required)
+  port: 3000 # container port (required)
+
+image:
+  repository: registry.digitalocean.com/ryh
+  tag: '' # immutable git SHA; never "latest"
+  pullPolicy: IfNotPresent
+
+replicaCount: 2 # at least 2 in production, spread across zones
+
+resources:
+  requests: { cpu: 100m, memory: 192Mi }
+  limits: { memory: 384Mi } # no CPU limit: avoids throttling; requests drive scheduling
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  minAvailable: 1
+
+# Non-secret settings. Secrets come from the secret manager through External Secrets.
+env:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  AUTH_AUDIENCE: ryh-api
+
+externalSecret:
+  enabled: true
+  secretStore: ryh-secret-store
+  refreshInterval: 1h
+  # keys pulled from the store path ryh/<environment>/<service>
+  keys: [DATABASE_URL, REDIS_URL, RABBITMQ_URL]
+
+networkPolicy:
+  enabled: true
+  # Namespaces/pods allowed to call this service. The gateway is always allowed.
+  allowFromServices: []
+
+terminationGracePeriodSeconds: 30

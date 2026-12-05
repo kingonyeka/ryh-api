@@ -1,0 +1,384 @@
+# Generated from tools/generators/service/services.json — run `pnpm gen:service --docs-only`.
+# Every microservice in a container, on top of docker-compose.yml:
+#   docker compose -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.apps.yml up --build
+services:
+  identity-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: identity, PORT: '3001' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3001'
+      DATABASE_URL: postgres://identity:identity_local_only@postgres:5432/identity
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3001:3001']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  client-profile-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: client-profile, PORT: '3002' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3002'
+      DATABASE_URL: postgres://client_profile:client_profile_local_only@postgres:5432/client_profile
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3002:3002']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  assessment-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: assessment, PORT: '3003' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3003'
+      DATABASE_URL: postgres://assessment:assessment_local_only@postgres:5432/assessment
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3003:3003']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  catalogue-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: catalogue, PORT: '3004' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3004'
+      DATABASE_URL: postgres://catalogue:catalogue_local_only@postgres:5432/catalogue
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3004:3004']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  orders-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: orders, PORT: '3005' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3005'
+      DATABASE_URL: postgres://orders:orders_local_only@postgres:5432/orders
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3005:3005']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  payments-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: payments, PORT: '3006' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3006'
+      DATABASE_URL: postgres://payments:payments_local_only@postgres:5432/payments
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3006:3006']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  scheduling-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: scheduling, PORT: '3007' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3007'
+      DATABASE_URL: postgres://scheduling:scheduling_local_only@postgres:5432/scheduling
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3007:3007']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  consultation-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: consultation, PORT: '3008' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3008'
+      DATABASE_URL: postgres://consultation:consultation_local_only@postgres:5432/consultation
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3008:3008']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  video-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: video, PORT: '3009' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3009'
+      DATABASE_URL: postgres://video:video_local_only@postgres:5432/video
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3009:3009']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  media-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: media, PORT: '3010' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3010'
+      DATABASE_URL: postgres://media:media_local_only@postgres:5432/media
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3010:3010']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  learning-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: learning, PORT: '3011' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3011'
+      DATABASE_URL: postgres://learning:learning_local_only@postgres:5432/learning
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3011:3011']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  health-tracking-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: health-tracking, PORT: '3012' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3012'
+      DATABASE_URL: postgres://health_tracking:health_tracking_local_only@postgres:5432/health_tracking
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3012:3012']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  ai-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: ai, PORT: '3013' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3013'
+      DATABASE_URL: postgres://ai:ai_local_only@postgres:5432/ai
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3013:3013']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  messaging-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: messaging, PORT: '3014' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3014'
+      DATABASE_URL: postgres://messaging:messaging_local_only@postgres:5432/messaging
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3014:3014']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  notifications-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: notifications, PORT: '3015' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3015'
+      DATABASE_URL: postgres://notifications:notifications_local_only@postgres:5432/notifications
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3015:3015']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  files-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: files, PORT: '3016' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3016'
+      DATABASE_URL: postgres://files:files_local_only@postgres:5432/files
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3016:3016']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  reviews-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: reviews, PORT: '3017' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3017'
+      DATABASE_URL: postgres://reviews:reviews_local_only@postgres:5432/reviews
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3017:3017']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  analytics-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: analytics, PORT: '3018' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3018'
+      DATABASE_URL: postgres://analytics:analytics_local_only@postgres:5432/analytics
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3018:3018']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  audit-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE: audit, PORT: '3019' }
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      PORT: '3019'
+      DATABASE_URL: postgres://audit:audit_local_only@postgres:5432/audit
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://ryh:ryh_local_only@rabbitmq:5672
+      AUTH_JWKS_URL: http://identity-service:3001/.well-known/jwks.json
+      AUTH_ISSUER: http://identity-service:3001
+      AUTH_AUDIENCE: ryh-api
+    ports: ['3019:3019']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }

@@ -1,0 +1,29 @@
+{
+  "name": "@ryh/auth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Access-token verification (JWKS, RS256), principal model, permission guards — deny by default",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "jest",
+    "test:cov": "jest --coverage",
+    "clean": "rm -rf dist coverage"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@ryh/errors": "workspace:*",
+    "jose": "^5.9.6"
+  },
+  "devDependencies": {
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/testing": "^11.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "supertest": "^7.0.0"
+  }
+}

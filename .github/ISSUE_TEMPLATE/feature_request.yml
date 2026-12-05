@@ -1,0 +1,22 @@
+name: Feature or story
+description: New behaviour for a service
+labels: [feature]
+body:
+  - type: input
+    id: screens
+    attributes: { label: Design screens, placeholder: 'e.g. P2·11, RS·06' }
+  - type: textarea
+    id: story
+    attributes:
+      { label: User story, placeholder: 'As a <patient/physician/finance admin>, I want … so that …' }
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Acceptance criteria, placeholder: 'Given … when … then …' }
+    validations: { required: true }
+  - type: textarea
+    id: services
+    attributes: { label: Services, events and endpoints affected }
+  - type: textarea
+    id: risk
+    attributes: { label: Security, privacy and idempotency notes }
