@@ -4,9 +4,7 @@
     "outDir": "dist",
     "rootDir": "src",
     "tsBuildInfoFile": "dist/.tsbuildinfo",
-    "types": ["node"],
-    "ignoreDeprecations": "6.0"
+    "types": ["node", "jest"]
   },
   "include": ["src/**/*.ts"]
 }
-
