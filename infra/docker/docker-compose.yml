@@ -45,7 +45,6 @@ services:
 
   minio: # S3-compatible file storage. MinIO left Docker Hub in Sept 2026; Chainguard's free build.
     image: cgr.dev/chainguard/minio:latest
-    profiles: [storage] # start with: docker compose --profile storage up -d
     user: root # local dev only: avoids volume permission errors (the image runs as uid 65532)
     command: ['server', '/data', '--console-address', ':9001']
     environment:
@@ -78,7 +77,6 @@ services:
 
   clamav: # malware scanning for uploads; large image, start with --profile scanning
     image: clamav/clamav:stable
-    profiles: [scanning]
     ports: ['3310:3310']
 
 volumes:
