@@ -2,7 +2,7 @@
  * Events commerce publishes. Other services react to them; nobody calls commerce to ask
  * "was this paid?". Names end in a version so payloads can evolve.
  *
- * For the service that sold the item (consultation, video, learning):
+ * For the service that sold the item (consultation, video, coaching):
  *   order.confirmed  first payment received → give access / confirm the booking
  *   order.cancelled  never paid (checkout expired or abandoned) or stopped → release holds
  *   order.overdue    (installment.overdue) a later installment is late → may pause access

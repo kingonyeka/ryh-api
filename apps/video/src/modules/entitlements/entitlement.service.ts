@@ -32,7 +32,12 @@ export class EntitlementService {
   ) {}
 
   async handle(event: EventEnvelope): Promise<'handled' | 'duplicate' | 'ignored'> {
-    if (!(Object.values(ConsumedEvents) as string[]).includes(event.type)) return 'ignored';
+    if (
+      !(Object.values(ConsumedEvents) as string[]).includes(event.type) ||
+      event.type === ConsumedEvents.replayRecorded
+    ) {
+      return 'ignored';
+    }
     return this.db.transaction(async (tx) => {
       const [first] = await tx
         .insert(processedEvents)

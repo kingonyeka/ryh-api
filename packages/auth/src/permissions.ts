@@ -34,10 +34,17 @@ export const PERMISSIONS = {
   'orders:read': { area: 'Shop & payments', label: 'View orders, payments and subscriptions' },
   'orders:refund': { area: 'Shop & payments', label: 'Refund payments, cancel subscriptions' },
 
-  // learning
-  'programs:manage': { area: '12-week program', label: 'Manage modules and lessons' },
+  // coaching
+  'programs:manage': {
+    area: '12-week program',
+    label: 'Manage weeks, lessons, assignments, quizzes and cohorts',
+  },
   'enrolments:read': { area: '12-week program', label: 'View enrolments and progress' },
   'enrolments:manage': { area: '12-week program', label: 'Enrol, pause and remove members' },
+  'coaching:teach': {
+    area: '12-week program',
+    label: 'Run live classes and review assignments',
+  },
 
   // video
   'videos:manage': { area: 'Videos', label: 'Upload, edit and publish videos' },

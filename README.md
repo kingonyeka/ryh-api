@@ -45,9 +45,10 @@ The client web app and the admin web app are separate frontends that only ever t
 | consultation — booking        | ✅ Dr. Dieter's times, 10-min holds, guest checkout, account by link + code, calendar invite                                       |
 | consultation — visits         | ✅ Waiting room, Daily.co calls, running late, reschedule/cancel (24 h, refunds), reminders, calendar feed                         |
 | consultation — reports        | ✅ Transcript (Daily, with consent) → Claude Haiku 5.5 draft → Dr. Dieter reviews, completes 12 of 12, publishes; PDF              |
-| learning, platform            | ⏳ Planned                                                                                                                         |
+| **coaching**                  | ✅ 12-week cohorts (4 a year), sign-up + payment, live classes (Daily), replays (Vimeo), assignments, quizzes, calendar, waitlist  |
+| platform                      | ⏳ Planned                                                                                                                         |
 | Monitoring                    | ✅ Sentry (errors), Grafana Cloud (logs, metrics, traces, uptime, alerts), PostHog: [docs/observability.md](docs/observability.md) |
-| Render staging                | ✅ Live: identity, comms, commerce, consultation, video, Kong; emails via Resend, SMS in logs                                      |
+| Render staging                | ✅ Live: identity, comms, commerce, consultation, video, coaching, Kong; emails via Resend, SMS in logs                            |
 | Photo storage                 | ✅ MinIO locally, Cloudinary on Render, S3 on AWS                                                                                  |
 
 ---
@@ -64,7 +65,7 @@ flowchart LR
   ID["identity :3001"]
   CONS["consultation :3002"]
   COM["commerce :3003"]
-  LRN["learning :3004"]
+  CCH["coaching :3004"]
   CMS["comms :3005"]
   PLT["platform :3006"]
   VID["video :3007"]
@@ -72,7 +73,7 @@ flowchart LR
   IDDB[("identity DB")]
   CONSDB[("consultation DB")]
   COMDB[("commerce DB")]
-  LRNDB[("learning DB")]
+  CCHDB[("coaching DB")]
   CMSDB[("comms DB")]
   PLTDB[("platform DB")]
   VIDDB[("video DB")]
@@ -86,7 +87,7 @@ flowchart LR
   KONG --> ID
   KONG --> CONS
   KONG --> COM
-  KONG --> LRN
+  KONG --> CCH
   KONG --> CMS
   KONG --> PLT
   KONG --> VID
@@ -94,7 +95,7 @@ flowchart LR
   ID --- IDDB
   CONS --- CONSDB
   COM --- COMDB
-  LRN --- LRNDB
+  CCH --- CCHDB
   CMS --- CMSDB
   PLT --- PLTDB
   VID --- VIDDB
@@ -102,11 +103,11 @@ flowchart LR
   ID -.->|events| MQ
   CONS -.->|events| MQ
   COM -.->|events| MQ
-  LRN -.->|events| MQ
+  CCH -.->|events| MQ
   VID -.->|events| MQ
   MQ -.->|events| CMS
   MQ -.->|events| CONS
-  MQ -.->|events| LRN
+  MQ -.->|events| CCH
   MQ -.->|events| VID
 
   CMS --> MAIL
@@ -139,12 +140,13 @@ The main ideas:
 | **identity**     | 3001 | Members and staff, passwords, sign-in methods, sessions, access tokens, roles and permissions |
 | **consultation** | 3002 | The health assessment and profile, bookings, visits and calls, reports; later messages        |
 | **commerce**     | 3003 | Products and prices, checkout, payments (Stripe, Paystack), installments, orders, refunds     |
-| **learning**     | 3004 | The 12-week coaching program: modules, lessons, enrolments, progress                          |
+| **coaching**     | 3004 | The 12-Week Metabolic Reset: cohorts, live classes, replays, assignments, quizzes, waitlist   |
 | **comms**        | 3005 | Every email, SMS and in-app notification for every service: templates, delivery log, inbox    |
 | **platform**     | 3006 | Site content and settings, feature flags, audit log, uploads                                  |
 | **video**        | 3007 | Standalone videos (3–6 free, premium to buy): catalog, access, playback, watch progress       |
 
-**video vs learning vs commerce.** The 12-week program lives in learning. The standalone free
+**video vs coaching vs commerce.** The 12-week program lives in coaching (class replays are
+stored on Vimeo through video, but coaching decides who watches them). The standalone free
 and premium videos live in video. Prices and payments live in commerce: a premium video is sold
 as a commerce product pointing at the video's ID, and commerce's `commerce.order.confirmed.v1` event
 tells video to grant access. Video never takes money; commerce never decides who can watch.
@@ -257,15 +259,15 @@ Commerce's events (payload: the order with its `lines`, each `{ kind, refId, met
 
 | Event                             | Sent when                                       | Who reacts                                   |
 | --------------------------------- | ----------------------------------------------- | -------------------------------------------- |
-| `commerce.order.confirmed.v1`     | First payment in (full, or installment 1)       | consultation, video, learning: grant access  |
+| `commerce.order.confirmed.v1`     | First payment in (full, or installment 1)       | consultation, video, coaching: grant access  |
 | `commerce.order.paid.v1`          | Paid in full (last installment)                 | —                                            |
 | `commerce.payment.succeeded.v1`   | Any payment succeeded                           | comms: receipt email + in-app                |
 | `commerce.payment.failed.v1`      | A payment was declined                          | comms: "Payment didn't go through"           |
 | `commerce.installment.due.v1`     | 3 days before an installment is due             | comms: reminder with a "Pay now" link        |
-| `commerce.installment.overdue.v1` | An installment is 3 days late (order `overdue`) | comms: overdue notice; learning may pause    |
+| `commerce.installment.overdue.v1` | An installment is 3 days late (order `overdue`) | comms: overdue notice; coaching: pause place |
 | `commerce.refund.succeeded.v1`    | A refund went through                           | comms: refund email                          |
-| `commerce.order.refunded.v1`      | Fully refunded                                  | consultation, video, learning: revoke access |
-| `commerce.order.cancelled.v1`     | Cancelled before payment, or by staff           | consultation: release the held slot          |
+| `commerce.order.refunded.v1`      | Fully refunded                                  | consultation, video, coaching: revoke access |
+| `commerce.order.cancelled.v1`     | Cancelled before payment, or by staff           | consultation, coaching: release the hold     |
 | `commerce.order.reinstated.v1`    | A late payment arrived for a cancelled order    | treat like `confirmed`                       |
 
 Consultation's events:
@@ -287,7 +289,21 @@ Consultation's events:
 | `consultation.visit.no_show.v1` / `missed.v1`        | Never came / call didn't happen             | comms: "We missed you" / "We're sorry"      |
 | `consultation.report.published.v1`                   | Report published                            | comms: "Your report is ready" (no contents) |
 | `video.access.granted.v1`                            | A premium video bought or given             | comms: "Your video is ready"                |
-| `video.completed.v1`                                 | Watched 90%                                 | (learning, certificates later)              |
+| `video.completed.v1`                                 | Watched 90%                                 | coaching: lesson ticked                     |
+
+Coaching's events (and the video service's replies):
+
+| Event                                              | Sent when                                 | Who reacts                                     |
+| -------------------------------------------------- | ----------------------------------------- | ---------------------------------------------- |
+| `coaching.enrolment.confirmed.v1`                  | Paid: the member has a place              | comms: "You're in"                             |
+| `coaching.enrolment.paused.v1` / `resumed.v1`      | Instalment overdue / paid                 | comms: "Your place is paused" / "Welcome back" |
+| `coaching.enrolment.cancelled.v1`                  | Refunded, cancelled or removed by staff   | comms: "Your place has ended"                  |
+| `coaching.class.reminder.v1`                       | Day before / hour before a class          | comms: email, in-app (text the hour before)    |
+| `coaching.class.rescheduled.v1` / `cancelled.v1`   | Staff moved or cancelled a class          | comms: email + calendar invite                 |
+| `coaching.replay.recorded.v1`                      | Daily finished the class recording        | video: Vimeo fetches it                        |
+| `video.replay.ready.v1` / `video.replay.failed.v1` | Vimeo finished (or failed) the replay     | coaching: "Watch replay"                       |
+| `coaching.assignment.reviewed.v1`                  | Dr. Dieter left feedback                  | comms: "You have feedback"                     |
+| `coaching.waitlist.opened.v1`                      | Sign-ups opened (waitlist first for 48 h) | comms: "Sign-ups are open"                     |
 
 Identity's guest events: `identity.guest.provisioned.v1` (account made from a guest order, with
 the sign-in link: commerce, consultation and comms react) and
@@ -323,7 +339,7 @@ flowchart LR
 2. In `apps/comms/src/catalog/`, add a definition: the event type, its category, who receives
    it, and the email / SMS / in-app text (see `identity.ts`).
 3. Register the list in `apps/comms/src/catalog/index.ts`. comms already listens to
-   `identity.#`, `consultation.#`, `commerce.#`, `learning.#`, `video.#` and `platform.#`.
+   `identity.#`, `consultation.#`, `commerce.#`, `coaching.#`, `video.#` and `platform.#`.
 
 ### 3. Service → service (HTTP, synchronous, rare)
 
@@ -573,6 +589,41 @@ sequenceDiagram
 A refund (`commerce.order.refunded.v1`) revokes access. Videos are hidden on vimeo.com and
 embeddable only on our domains. Details: [`apps/video/README.md`](apps/video/README.md).
 
+### ✅ The 12-week program (coaching)
+
+Four cohorts a year (winter, spring, summer, fall), 15 places each, 12 weekly live classes with
+Dr. Dieter, each followed by an assignment and a 5-question quiz.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant CH as coaching
+  participant CO as commerce
+  participant MQ as RabbitMQ
+  participant D as Daily
+  participant V as video
+  B->>CH: GET /v1/coaching/cohorts ("Pick your start date")
+  B->>CH: POST /v1/coaching/cohorts/:id/holds (place held 15 min)
+  CH-->>B: checkout {productSlug, metadata}
+  B->>CO: POST /v1/checkout (in full, or 3 × $549)
+  CO-->>MQ: commerce.order.confirmed.v1
+  MQ->>CH: place confirmed → coaching.enrolment.confirmed.v1 (comms: "You're in")
+  B->>CH: POST /v1/coaching/sessions/:id/join (from 10 min before)
+  CH->>D: private room + token (Dr. Dieter's starts the recording)
+  Note over CH: after the class: assignment and quiz open
+  CH->>D: job: finished recording + transcript
+  CH-->>MQ: coaching.replay.recorded.v1 {downloadUrl}
+  MQ->>V: Vimeo pulls the file (private, our domains only)
+  V-->>MQ: video.replay.ready.v1 {playerUrl}
+  MQ->>CH: "Watch replay" (kept 12 months)
+```
+
+- **Payments** go through commerce; a missed instalment pauses the place (the dashboard still
+  opens, the course doesn't), paying resumes it, a refund ends it.
+- **Waitlist:** people on it hear first when sign-ups open and choose first for 48 hours.
+- **Calendar:** one private link (Google, Apple, Outlook) with every class, due date and quiz.
+- Details: [`apps/coaching/README.md`](apps/coaching/README.md).
+
 ### ✅ Staff (admin app) access
 
 Staff are separate from members (own tables, cookie and endpoints under `/v1/staff/*`), and
@@ -618,7 +669,8 @@ ryh-api/
 │   ├── video/               the video service (free and premium videos)
 │   ├── commerce/            the commerce service (checkout, payments, installments, orders)
 │   ├── consultation/        the consultation service (assessment, bookings, visits, reports)
-│   └── learning/, platform/ planned services (empty for now)
+│   ├── coaching/            the coaching service (the 12-week program: cohorts, classes, replays)
+│   └── platform/            planned service (empty for now)
 ├── packages/                shared code, used by every service
 │   ├── config/   @ryh/config   load + validate env vars with Zod
 │   ├── logger/   @ryh/logger   pino JSON logs, secrets redacted
@@ -700,10 +752,11 @@ Emails land in Mailpit (<http://localhost:8025>); texts are printed in the comms
 (`SMS_DRIVER=log`). Sign-up codes and links are also printed in the identity terminal
 (`DEV_LOG_AUTH_SECRETS=true`, local only; identity refuses to start with it in production).
 
-### Adding the video or commerce database (machines set up before those services)
+### Adding the video, commerce or coaching database (machines set up before those services)
 
 `infra/postgres/init.sql` only runs when Postgres starts with an empty volume. If your Postgres
-already existed, create the missing database once (for commerce, swap `video` for `commerce`):
+already existed, create the missing database once (for commerce or coaching, swap `video` for
+`commerce` or `coaching`):
 
 ```powershell
 docker compose -f infra/docker-compose.yml exec postgres psql -U ryh_admin -d postgres -c "CREATE ROLE video_svc LOGIN PASSWORD 'video_dev'" -c "CREATE DATABASE video OWNER video_svc" -c "REVOKE CONNECT ON DATABASE video FROM PUBLIC"
@@ -774,7 +827,7 @@ docker build -f apps/identity/Dockerfile -t ryh-identity .
   straight to `main`; every change goes through a PR.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org), checked by
   commitlint, e.g. `feat(identity): google and apple sign-in`. Scopes: `identity`, `consultation`,
-  `commerce`, `learning`, `comms`, `platform`, `video`, `shared`, `gateway`, `infra`, `ci`,
+  `commerce`, `coaching`, `comms`, `platform`, `video`, `shared`, `gateway`, `infra`, `ci`,
   `docs`, `deps`, `repo`. Use several `-m` parts, each line under 100 characters.
 - **Errors:** always RFC 9457 problem details with a stable `code`. The frontend branches on
   `code`, never on the message text.
@@ -836,6 +889,8 @@ services whose files changed (`autoDeployTrigger: checksPass` + `buildFilter`).
 | `ryh-comms`        | Web Service (Docker)      | Free | Creates its `comms` database in `ryh-postgres`, migrates on start    |
 | `ryh-commerce`     | Web Service (Docker)      | Free | Its own `commerce` database in `ryh-postgres`; payments, orders      |
 | `ryh-consultation` | Web Service (Docker)      | Free | Its own `consultation` database in `ryh-postgres`; the assessment    |
+| `ryh-video`        | Web Service (Docker)      | Free | Its own `video` database; videos and class replays on Vimeo          |
+| `ryh-coaching`     | Web Service (Docker)      | Free | Its own `coaching` database; the 12-week program                     |
 | CloudAMQP          | RabbitMQ (outside Render) | Free | Events between services; `RABBITMQ_URL` on identity, comms, commerce |
 | `ryh-postgres`     | Render Postgres           | Free | Private-network only; expires after 30 days, no backups              |
 

@@ -16,6 +16,7 @@ import { AdminVideoService } from './modules/admin/admin.service';
 import { catalogRouter } from './modules/catalog/catalog.routes';
 import { CatalogService } from './modules/catalog/catalog.service';
 import { EntitlementService } from './modules/entitlements/entitlement.service';
+import { ReplayImportService } from './modules/replays/replay.service';
 import { VideoJobs } from './modules/jobs/jobs';
 import { FakeProvider, type VideoProvider } from './modules/vimeo/vimeo';
 import { watchRouter } from './modules/watch/watch.routes';
@@ -52,8 +53,9 @@ export function createServices({
   const watch = new WatchService(db);
   const entitlements = new EntitlementService(db, logger);
   const admin = new AdminVideoService(db, provider, logger);
+  const replays = new ReplayImportService(db, provider, logger);
   const jobs = new VideoJobs(admin, logger, settings.jobsIntervalMs ?? 60_000);
-  return { catalog, watch, entitlements, admin, jobs, provider };
+  return { catalog, watch, entitlements, replays, admin, jobs, provider };
 }
 
 export type Services = ReturnType<typeof createServices>;

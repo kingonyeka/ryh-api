@@ -1,4 +1,5 @@
 import { bookingNotifications } from './booking';
+import { coachingNotifications } from './coaching';
 import { commerceNotifications } from './commerce';
 import { consultationNotifications } from './consultation';
 import { identityNotifications } from './identity';
@@ -18,6 +19,7 @@ export function buildCatalog(
     ...consultationNotifications,
     ...bookingNotifications,
     ...videoNotifications,
+    ...coachingNotifications,
   ],
 ): Map<string, NotificationDefinition> {
   const catalog = new Map<string, NotificationDefinition>();
@@ -35,7 +37,7 @@ export const SUBSCRIBED_EVENTS = [
   'identity.#',
   'consultation.#',
   'commerce.#',
-  'learning.#',
+  'coaching.#',
   'video.#',
   'platform.#',
 ] as const;

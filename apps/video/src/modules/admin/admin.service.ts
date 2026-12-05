@@ -4,6 +4,8 @@ import { AppError, conflict, notFound } from '@ryh/http';
 import type { Logger } from '@ryh/logger';
 import { isUniqueViolation } from '@ryh/db';
 import { videoEntitlements, videos, type Video, type VideoSchema } from '../../db/schema';
+import { VideoEvents } from '../../shared/events';
+import { enqueueEvent } from '../../shared/outbox';
 import { vimeoIdFrom, type ProviderVideo, type VideoProvider } from '../vimeo/vimeo';
 
 export interface VideoInput {
@@ -38,7 +40,10 @@ export class AdminVideoService {
   ) {}
 
   private async load(id: string) {
-    const video = await this.db.query.videos.findFirst({ where: eq(videos.id, id) });
+    // Class replays belong to coaching: not editable here.
+    const video = await this.db.query.videos.findFirst({
+      where: and(eq(videos.id, id), eq(videos.origin, 'catalog')),
+    });
     if (!video) throw videoNotFound();
     return video;
   }
@@ -66,7 +71,7 @@ export class AdminVideoService {
     const rows = await this.db
       .select()
       .from(videos)
-      .where(status ? eq(videos.status, status) : undefined)
+      .where(and(eq(videos.origin, 'catalog'), status ? eq(videos.status, status) : undefined))
       .orderBy(asc(videos.sortOrder), asc(videos.createdAt));
     return { videos: await Promise.all(rows.map((row) => this.view(row))) };
   }
@@ -199,11 +204,33 @@ export class AdminVideoService {
       set.status = 'failed';
       set.processingError = remote.error;
     }
-    const [row] = await this.db.update(videos).set(set).where(eq(videos.id, video.id)).returning();
-    if (set.status && set.status !== video.status) {
+    const changed = Boolean(set.status && set.status !== video.status);
+    const row = await this.db.transaction(async (tx) => {
+      const [updated] = await tx.update(videos).set(set).where(eq(videos.id, video.id)).returning();
+      // A class replay: tell coaching it can be watched (or that it failed).
+      if (changed && video.origin === 'coaching_replay' && video.originRef) {
+        if (set.status === 'ready') {
+          await enqueueEvent(tx, VideoEvents.replayReady, {
+            sessionId: video.originRef,
+            videoId: video.id,
+            playerUrl: updated!.providerPlaybackId,
+            durationSeconds: updated!.durationSeconds,
+            thumbnailUrl: updated!.thumbnailUrl,
+          });
+        } else if (set.status === 'failed') {
+          await enqueueEvent(tx, VideoEvents.replayFailed, {
+            sessionId: video.originRef,
+            videoId: video.id,
+            reason: remote.error,
+          });
+        }
+      }
+      return updated!;
+    });
+    if (changed) {
       this.logger.info({ videoId: video.id, status: set.status }, 'Video status from Vimeo');
     }
-    return row!;
+    return row;
   }
 
   /** "Check Vimeo now". */

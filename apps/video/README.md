@@ -4,8 +4,11 @@ Owns the **standalone videos** on Vimeo: the short free recordings (anyone can w
 premium videos members buy and stream whenever they like. It decides who may watch what, hands out playback, and remembers where each member
 stopped.
 
-**Not here:** the 12-week coaching program (the **learning** service) and prices or payments
-(the **commerce** service). Video never takes money; commerce never decides access.
+It also stores the **12-week program's class replays** on Vimeo for the coaching service (see
+"Class replays" below); coaching decides who watches them.
+
+**Not here:** the 12-week coaching program itself (the **coaching** service) and prices or
+payments (the **commerce** service). Video never takes money; commerce never decides access.
 
 |               |                                            |
 | ------------- | ------------------------------------------ |
@@ -68,6 +71,20 @@ sequenceDiagram
   thumbnail, player URL) or `failed`. Staff publish when ready.
 - Locally and on staging `VIDEO_PROVIDER=fake`: a test player page (`GET /v1/videos/dev-player/:id`), and uploads go to `PATCH /v1/videos/dev-upload/:id` and "encode" instantly. Neither route exists with `vimeo`.
 
+## Class replays (for coaching)
+
+1. After a live class, coaching sends `coaching.replay.recorded.v1` with a download link from
+   Daily (valid for 12 hours).
+2. Video makes a `videos` row (`origin = coaching_replay`, `originRef` = the class ID) and asks
+   Vimeo to fetch the file itself (`upload.approach: pull`): hidden and domain-locked like every
+   video.
+3. The processing job sees it encoded and sends `video.replay.ready.v1 { sessionId, videoId,
+playerUrl, durationSeconds, thumbnailUrl }` (or `video.replay.failed.v1`). Coaching shows
+   "Watch replay".
+
+Replays never appear in the catalog or the admin video list, and staff can't edit them here.
+A replay that failed is tried again if coaching sends the recording again.
+
 ## Layout
 
 ```
@@ -80,6 +97,7 @@ src/
     catalog/            GET /v1/videos, GET /v1/videos/:slug
     watch/              playback, progress, "Continue watching", "My videos"
     entitlements/       commerce/identity events → access; staff grants
+    replays/            coaching's class recordings → Vimeo (pull)
     admin/              staff: create, upload, link, sync, publish, archive, reorder
     jobs/               every minute: Vimeo processing status
   test/helpers.ts       test app, tokens, createVideo()
@@ -94,8 +112,8 @@ drizzle/                migrations (pnpm --filter @ryh/video db:generate after s
 | `VIMEO_ACCESS_TOKEN`                                | —       | required with `vimeo`                                        |
 | `VIMEO_EMBED_DOMAINS`                               | —       | the app's hostnames, comma-separated (required with `vimeo`) |
 | `ALLOW_FAKE_VIDEO`                                  | `false` | `fake` in production only if `true` (staging)                |
-| `RABBITMQ_URL`                                      | —       | purchases in, "access granted" out (queue `video.events`)    |
-| `WAKE_URLS`                                         | —       | Render: wake comms after publishing                          |
+| `RABBITMQ_URL`                                      | —       | purchases and recordings in, events out (`video.events`)     |
+| `WAKE_URLS`                                         | —       | Render: wake comms and coaching after publishing             |
 | `JOBS_INTERVAL_MS`                                  | `60000` | how often to ask Vimeo                                       |
 | `VIDEO_DATABASE_NAME`, `CREATE_DATABASE_IF_MISSING` | —       | Render's shared Postgres                                     |
 

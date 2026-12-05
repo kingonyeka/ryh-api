@@ -58,7 +58,9 @@ jobs:
             -c "CREATE ROLE commerce_svc LOGIN PASSWORD 'commerce_dev'" \
             -c "CREATE DATABASE commerce OWNER commerce_svc" \
             -c "CREATE ROLE consultation_svc LOGIN PASSWORD 'consultation_dev'" \
-            -c "CREATE DATABASE consultation OWNER consultation_svc"
+            -c "CREATE DATABASE consultation OWNER consultation_svc" \
+            -c "CREATE ROLE coaching_svc LOGIN PASSWORD 'coaching_dev'" \
+            -c "CREATE DATABASE coaching OWNER coaching_svc"
 
       - run: pnpm format:check
       - run: pnpm lint

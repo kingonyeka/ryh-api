@@ -146,7 +146,7 @@ services:
         sync: false
       # Wake the services that read its events (free services sleep when idle).
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live,https://ryh-commerce.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-commerce.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live,https://ryh-coaching.onrender.com/health/live
 
   # ── consultation: the health assessment and Metabolic-Weight Profile (PDF, email) ──────────
   - type: web
@@ -278,7 +278,7 @@ services:
       - key: RABBITMQ_URL
         sync: false
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-coaching.onrender.com/health/live
       - key: JWT_ISSUER
         value: https://ryh-identity.onrender.com
       - key: JWT_AUDIENCE
@@ -297,6 +297,91 @@ services:
       # The app's hostnames: the only sites the Vimeo player will play on.
       - key: VIMEO_EMBED_DOMAINS
         value: ryh-client.onrender.com
+      - fromGroup: ryh-shared
+      # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
+      - fromGroup: ryh-observability
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: POSTHOG_API_KEY
+        sync: false
+      - key: CORS_VIA_GATEWAY
+        value: 'true'
+
+  # ── coaching: the 12-Week Metabolic Reset (cohorts, live classes, replays, assignments) ────
+  - type: web
+    name: ryh-coaching
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./apps/coaching/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/coaching/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+      ignoredPaths:
+        - '**/*.md'
+        - '**/*.test.ts'
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: LOG_LEVEL
+        value: info
+      # Its own "coaching" database in the shared Postgres (like comms).
+      - key: COACHING_DATABASE_URL
+        fromDatabase:
+          name: ryh-postgres
+          property: connectionString
+      - key: COACHING_DATABASE_NAME
+        value: coaching
+      - key: CREATE_DATABASE_IF_MISSING
+        value: 'true'
+      - key: MIGRATE_ON_START
+        value: 'true'
+      - key: COACHING_DATABASE_SSL
+        value: 'false'
+      - key: RABBITMQ_URL
+        sync: false
+      # comms sends the emails; video turns class recordings into replays.
+      - key: WAKE_URLS
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-video.onrender.com/health/live
+      - key: JWT_ISSUER
+        value: https://ryh-identity.onrender.com
+      - key: JWT_AUDIENCE
+        value: ryh-api
+      - key: IDENTITY_JWKS_URL
+        value: https://ryh-identity.onrender.com/.well-known/jwks.json
+      - key: APP_URL
+        value: https://ryh-client.onrender.com
+      - key: PUBLIC_API_URL
+        value: https://ryh-gateway.onrender.com
+      # Live classes: the test room until DAILY_API_KEY is added (then CLASSES_PROVIDER=daily).
+      # The same Daily account as consultations.
+      - key: CLASSES_PROVIDER
+        value: fake
+      - key: ALLOW_FAKE_CLASSES
+        value: 'true'
+      - key: DAILY_API_KEY
+        sync: false
+      # Assignment uploads, slides and templates: private Cloudinary files (as identity's photos).
+      - key: STORAGE_DRIVER
+        value: cloudinary
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: CLOUDINARY_FOLDER
+        value: ryh-staging
       - fromGroup: ryh-shared
       # Monitoring (docs/observability.md). Set in the dashboard; empty = that part is off.
       - fromGroup: ryh-observability
@@ -354,9 +439,9 @@ services:
         value: 'false'
       - key: RABBITMQ_URL
         sync: false
-      # Identity (guest accounts), consultation (bookings) and comms read its events.
+      # Identity (guest accounts), consultation (bookings), video, coaching and comms read its events.
       - key: WAKE_URLS
-        value: https://ryh-comms.onrender.com/health/live,https://ryh-identity.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live
+        value: https://ryh-comms.onrender.com/health/live,https://ryh-identity.onrender.com/health/live,https://ryh-consultation.onrender.com/health/live,https://ryh-video.onrender.com/health/live,https://ryh-coaching.onrender.com/health/live
       - key: JWT_ISSUER
         value: https://ryh-identity.onrender.com
       - key: JWT_AUDIENCE
@@ -509,6 +594,8 @@ services:
         value: https://ryh-consultation.onrender.com
       - key: VIDEO_URL
         value: https://ryh-video.onrender.com
+      - key: COACHING_URL
+        value: https://ryh-coaching.onrender.com
       - fromGroup: ryh-shared
       # Tracing at the edge (docs/observability.md): the same Grafana values as the services.
       - fromGroup: ryh-observability

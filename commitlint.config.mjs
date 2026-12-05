@@ -9,7 +9,7 @@ export default {
         'identity',
         'consultation',
         'commerce',
-        'learning',
+        'coaching',
         'comms',
         'platform',
         'video',

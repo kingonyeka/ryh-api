@@ -14,6 +14,7 @@ export const SERVICE_QUEUES = [
   'commerce.events',
   'consultation.events',
   'video.events',
+  'coaching.events',
 ] as const;
 
 export const USAGE = `Dead-letter queues: events a service gave up on.

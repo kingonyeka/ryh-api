@@ -100,6 +100,25 @@ export const ANALYTICS_RULES: Readonly<Record<string, AnalyticsRule>> = {
     properties: ['videoId', 'slug', 'source'],
   },
   'video.completed.v1': { name: 'video_completed', properties: ['videoId', 'slug'] },
+
+  'coaching.enrolment.confirmed.v1': {
+    name: 'coaching_enrolled',
+    properties: ['enrolmentId', 'cohortId', 'cohortName'],
+    anonymousKey: 'enrolmentId',
+  },
+  'coaching.enrolment.paused.v1': {
+    name: 'coaching_paused',
+    properties: ['enrolmentId', 'cohortId'],
+  },
+  'coaching.enrolment.resumed.v1': {
+    name: 'coaching_resumed',
+    properties: ['enrolmentId', 'cohortId'],
+  },
+  'coaching.enrolment.cancelled.v1': {
+    name: 'coaching_left',
+    properties: ['enrolmentId', 'cohortId', 'status'],
+  },
+  'coaching.assignment.reviewed.v1': { name: 'coaching_assignment_reviewed', properties: ['week'] },
 };
 
 export interface AnalyticsEvent {

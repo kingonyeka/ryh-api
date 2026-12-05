@@ -95,6 +95,7 @@ services:
       # identity runs on your machine (pnpm dev), not in Docker; this name reaches it.
       IDENTITY_URL: ${KONG_IDENTITY_URL:-http://host.docker.internal:3001}
       VIDEO_URL: ${KONG_VIDEO_URL:-http://host.docker.internal:3007}
+      COACHING_URL: ${KONG_COACHING_URL:-http://host.docker.internal:3004}
       COMMS_URL: ${KONG_COMMS_URL:-http://host.docker.internal:3005}
       COMMERCE_URL: ${KONG_COMMERCE_URL:-http://host.docker.internal:3003}
       CONSULTATION_URL: ${KONG_CONSULTATION_URL:-http://host.docker.internal:3002}
